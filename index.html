@@ -867,6 +867,60 @@
       };
     }
 
+    // Phrase qui explique le verdict : pourquoi le score est haut ou bas
+    function explainVerdict(spot, c, hourIdx) {
+      if (!c || c.status === 'unknown') return (c && c.reason) || '';
+      const word = c.score >= 85 ? 'très favorable' : c.score >= 65 ? 'volable' : c.score >= 40 ? 'limite' : 'non volable';
+      const inDir = isAngleInSector(c.avgDir, spot.minDeg, spot.maxDeg);
+      const diff = Math.round(angularDistanceToSector(c.avgDir, spot.minDeg, spot.maxDeg));
+      const issues = [];
+      let wind = `Vent ${degToCardinal(c.avgDir)} (${Math.round(c.avgDir)}°) à ${formatSpeed(c.avgSpeed, 0)}`;
+      wind += inDir ? ', dans le secteur du spot' : `, hors du secteur du spot (${spot.minDeg}° à ${spot.maxDeg}°, écart ${diff}°)`;
+      if (!inDir) issues.push('dir');
+      if (c.avgSpeed < spot.minSpeed) { wind += `, trop faible (minimum ${formatSpeed(spot.minSpeed, 0)})`; issues.push('lo'); }
+      else if (c.avgSpeed > spot.maxSpeed) { wind += `, trop fort (maximum ${formatSpeed(spot.maxSpeed, 0)})`; issues.push('hi'); }
+      if (c.avgGust > spot.maxGust) { wind += `, rafales à ${formatSpeed(c.avgGust, 0)} au-dessus de la limite`; issues.push('gust'); }
+      let txt = `${c.score}/100 : ${word}. ${wind}.`;
+      if (c.flags && c.flags.length) { txt += ' ' + c.flags.map((f) => f.txt).join(' ; ') + '.'; issues.push('flag'); }
+      if (c.count) {
+        const conf = c.spread < 12 ? 'modèles d\'accord' : c.spread < 25 ? 'modèles partagés' : 'modèles en désaccord, confiance faible';
+        txt += c.goodCount === 0 ? ` Aucun des ${c.count} modèles ne le juge favorable.` : ` ${c.goodCount}/${c.count} modèles favorables au sol (${conf}).`;
+      }
+      const extra = [];
+      if (hourIdx != null) {
+        // durée du créneau sur la journée
+        const dayBase = Math.floor(hourIdx / 24) * 24;
+        const hrs = [];
+        for (let h = 6; h <= 21; h++) hrs.push({ h, sc: getConsensusForSpotHour(spot.id, dayBase + h).score });
+        const cur = Math.max(6, Math.min(21, hourIdx - dayBase));
+        const ok = (h) => hrs[h - 6] && hrs[h - 6].sc >= 65;
+        if (ok(cur)) {
+          let a = cur, b = cur;
+          while (ok(a - 1)) a--;
+          while (ok(b + 1)) b++;
+          extra.push(a === b ? `Favorable seulement vers ${a}h.` : `Reste favorable de ${a}h à ${b + 1}h.`);
+        } else {
+          const first = hrs.find((x) => x.sc >= 65);
+          if (first) {
+            let b = first.h;
+            while (ok(b + 1)) b++;
+            extra.push(`Créneau favorable ce jour-là : ${first.h}h à ${b + 1}h.`);
+          } else {
+            extra.push('Aucune heure favorable ce jour-là.');
+          }
+        }
+        // 3) meilleure alternative à la même heure
+        const alts = state.spots
+          .filter((o) => o.id !== spot.id)
+          .map((o) => ({ o, sc: getConsensusForSpotHour(o.id, hourIdx).score }))
+          .filter((x) => x.sc >= 65 && x.sc >= c.score + 10)
+          .sort((x, y) => y.sc - x.sc)
+          .slice(0, 2);
+        if (alts.length) extra.push(`Mieux ailleurs à cette heure : ${alts.map((x) => `${x.o.shortName || x.o.name} (${x.sc}/100)`).join(', ')}.`);
+      }
+      return extra.length ? txt + '\n' + extra.join(' ') : txt;
+    }
+
     function getConsensusForSpotHour(spotId, hourIdx) {
       const spot = state.spots.find((s) => s.id === spotId);
       const spotData = state.forecastBySpot[spotId];
@@ -943,6 +997,25 @@
       if ((d925 >= 285 || d925 <= 25) && ((s925 ?? 0) >= 35 || avgGust >= 50) && !isAngleInSector(avgDir, spot.minDeg, spot.maxDeg)) {
         flags.push({ icon: '🌬', short: 'Mistral', txt: `Mistral probable (NO–N, ${Math.round(Math.max(s925 ?? 0, avgGust))} km/h)` });
         finalScore = Math.min(finalScore, 35);
+      }
+      // Vent en altitude, relatif à l'altitude du décollage :
+      //  - couches basses (du décollage à +900 m) : prioritaires, 30 km/h = à surveiller, 40 km/h = on ne vole pas
+      //  - couches plus hautes (+900 à +1500 m) : moins déterminantes, seuil plus tardif (45 km/h = à surveiller)
+      const LEVELS = [['windSpeed950', 540], ['windSpeed925', 770], ['windSpeed900', 1000], ['windSpeed850', 1460], ['windSpeed800', 1950]];
+      const sAlt = spot.altitude || 0;
+      const aloftLevels = LEVELS
+        .map(([k, h]) => ({ v: wxAvg(k), alt: h }))
+        .filter((x) => x.v != null && x.alt >= sAlt - 100 && x.alt <= sAlt + 1500)
+        .map((x) => ({ ...x, low: x.alt <= sAlt + 900 }));
+      const lowTop = aloftLevels.filter((x) => x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
+      const highTop = aloftLevels.filter((x) => !x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
+      if (lowTop && lowTop.v >= 30) {
+        const strong = lowTop.v >= 40;
+        flags.push({ icon: '💨', short: 'Vent alt.', txt: `Vent fort en altitude (${formatSpeed(lowTop.v, 0)} vers ${lowTop.alt} m) : ${strong ? 'on ne vole pas' : 'à surveiller, turbulences probables'}` });
+        finalScore = Math.min(finalScore, strong ? 30 : 45);
+      } else if (highTop && highTop.v >= 45) {
+        flags.push({ icon: '💨', short: 'Vent alt.', txt: `Vent très fort plus haut (${formatSpeed(highTop.v, 0)} vers ${highTop.alt} m) : à surveiller` });
+        finalScore = Math.min(finalScore, 45);
       }
       if (flags.length) {
         if (finalScore <= 35) { status = 'bad'; label = `${flags[0].icon} ${flags[0].short}`; }
@@ -1515,7 +1588,8 @@
       dot.className = `w-3 h-3 rounded-full ${dotTheme[cons.status] || dotTheme.unknown}`;
       verdict.textContent = cons.label;
       score.textContent = `${cons.score}/100`;
-      reason.textContent = cons.reason;
+      reason.textContent = explainVerdict(spot, cons, state.hourIndex);
+      reason.style.whiteSpace = 'pre-line';
 
       document.getElementById('detailSectorRange').textContent = `${spot.minDeg}° → ${spot.maxDeg}°`;
       document.getElementById('detailSectorCardinals').textContent = `${degToCardinal(spot.minDeg)} à ${degToCardinal(spot.maxDeg)}`;
@@ -1857,7 +1931,7 @@
         start: best.start, end: best.end + 1,
         speed: avg('avgSpeed'), gust: avg('avgGust'), dir: peak.avgDir,
         idx: base + Math.round((best.start + best.end) / 2),
-        reason: peak.reason, status: peak.status,
+        reason: explainVerdict(spot, peak, base + Math.round((best.start + best.end) / 2)), status: peak.status,
         spread: peak.spread, good: peak.goodCount, n: peak.count,
         flags: [...new Map(win.flatMap((c) => c.flags || []).map((x) => [x.icon, x])).values()],
         thermal: thermalIndex(spot, base + Math.min(17, Math.max(11, Math.round((best.start + best.end) / 2))))
