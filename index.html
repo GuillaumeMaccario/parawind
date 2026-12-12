@@ -113,6 +113,12 @@
   </style>
 </head>
 <body class="bg-cockpit-950 text-slate-100 font-sans antialiased min-h-screen selection:bg-sky-500/30 selection:text-sky-200">
+  <div id="stickySpotBar" class="fixed top-0 inset-x-0 z-[1200] flex justify-center pointer-events-none" style="transform:translateY(-110%);transition:transform .25s ease">
+    <button type="button" id="stickySpotBtn" class="pointer-events-auto mt-1 inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-cockpit-900/90 px-3 py-0.5 text-[11px] font-semibold text-sky-200 shadow-lg backdrop-blur" title="Revenir à la carte">
+      <span>📍</span><span id="stickySpotName">—</span>
+    </button>
+  </div>
+
   <div id="app" class="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-7 py-4 sm:py-6 space-y-5">
 
     <!-- EN-TÊTE PRINCIPAL -->
@@ -1373,11 +1379,25 @@
     function selectSpot(spotId) {
       if (!state.spots.some((s) => s.id === spotId)) return;
       state.selectedSpotId = spotId;
-      const spot = state.spots.find((s) => s.id === spotId);
-      if (spot && map) {
-        map.panTo([spot.lat, spot.lon], { animate: true });
-      }
       renderAll();
+      focusMapOnSelectedSpot();
+    }
+
+    // Cadre la carte sur le spot sélectionné et son secteur de vent (zoom inclus)
+    function focusMapOnSelectedSpot() {
+      if (!map) return;
+      const spot = state.spots.find((s) => s.id === state.selectedSpotId);
+      if (!spot) return;
+      try {
+        map.invalidateSize();
+        if (sectorPolygon && sectorPolygon.getBounds) {
+          map.fitBounds(sectorPolygon.getBounds(), { padding: [36, 36], maxZoom: 14, animate: true, duration: 0.7 });
+        } else {
+          map.setView([spot.lat, spot.lon], 13, { animate: true });
+        }
+      } catch (e) {
+        map.setView([spot.lat, spot.lon], 13);
+      }
     }
 
     function populateEditForm(spot) {
@@ -1411,7 +1431,8 @@
       state.selectedSpotId = spotId;
       state.hourIndex = Math.max(0, Math.min(TOTAL_HOURS - 1, hourIdx));
       renderAll();
-      document.getElementById('windMap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      focusMapOnSelectedSpot();
+      document.getElementById('windMap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function renderSpotCards() {
@@ -2181,7 +2202,25 @@
       setEditPanel(open, false);
     })();
 
+    function renderStickySpot() {
+      const spot = state.spots.find((x) => x.id === state.selectedSpotId);
+      const el = document.getElementById('stickySpotName');
+      if (el && spot) el.textContent = spot.shortName || spot.name;
+    }
+    function updateStickyVisibility() {
+      const bar = document.getElementById('stickySpotBar');
+      if (!bar) return;
+      bar.style.transform = window.scrollY > 260 ? 'translateY(0)' : 'translateY(-110%)';
+    }
+    window.addEventListener('scroll', updateStickyVisibility, { passive: true });
+    document.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('#stickySpotBtn')) {
+        document.getElementById('windMap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
     function renderAll() {
+      renderStickySpot();
       renderVerdictMatrix();
       renderLiveBeaconBox();
       renderEmbeds();
