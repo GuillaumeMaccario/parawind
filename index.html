@@ -1002,7 +1002,23 @@
         .map(([k, h]) => ({ v: wxAvg(k), alt: h }))
         .filter((x) => x.v != null && x.alt >= sAlt - 100 && x.alt <= sAlt + 1500)
         .map((x) => ({ ...x, low: x.alt <= sAlt + 900 }));
-      const lowTop = aloftLevels.filter((x) => x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
+      // Profil interpolé entre les niveaux de pression : on regarde chaque tranche de 100 m du décollage à +900 m
+      // (ex. Cuges : jusqu'à ~1340 m), sinon un vent de 38 km/h à 1300 m passe entre 900 hPa (~1000 m) et 850 hPa (~1460 m).
+      const profile = LEVELS.map(([k, h]) => ({ v: wxAvg(k), alt: h })).filter((x) => x.v != null).sort((p, q) => p.alt - q.alt);
+      const interpAt = (h) => {
+        for (let i = 0; i < profile.length - 1; i++) {
+          const p0 = profile[i], p1 = profile[i + 1];
+          if (h >= p0.alt && h <= p1.alt) return p0.v + (p1.v - p0.v) * ((h - p0.alt) / (p1.alt - p0.alt));
+        }
+        return null;
+      };
+      let lowTop = aloftLevels.filter((x) => x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
+      if (profile.length >= 2) {
+        for (let h = Math.ceil(sAlt / 100) * 100 + 100; h <= sAlt + 900; h += 100) {
+          const v = interpAt(h);
+          if (v != null && (!lowTop || v > lowTop.v)) lowTop = { v, alt: h, low: true };
+        }
+      }
       const highTop = aloftLevels.filter((x) => !x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
       if (lowTop && lowTop.v >= 30) {
         const strong = lowTop.v >= 40;
