@@ -339,7 +339,7 @@
                 <input id="editSpotName" type="text" class="w-full px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white focus:border-sky-400 focus:outline-none" required />
               </div>
               <div>
-                <label class="block text-slate-400 mb-1">Altitude (m)</label>
+                <label class="block text-slate-400 mb-1">Altitude (m) <span id="altModeBadge" class="ml-1 text-[10px] font-semibold text-emerald-300"></span> <button type="button" id="autoAltBtn" class="ml-1 text-sky-300 hover:text-sky-200 font-semibold cursor-pointer" title="Revient à l'altitude automatique du terrain à ces coordonnées">↻ auto</button></label>
                 <input id="editSpotAlt" type="number" min="0" max="3500" class="w-full px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white font-mono focus:border-sky-400 focus:outline-none" required />
               </div>
             </div>
@@ -637,7 +637,7 @@
         shortName: 'Mont Rose',
         lat: 43.23024,
         lon: 5.3499,
-        altitude: 400,
+        altitude: 0,
         type: 'Décollage Personnalisé',
         description: 'Site ajouté manuellement sur la carte. Ajustez son secteur dans le panneau d’édition.',
         minDeg: 170,
@@ -724,6 +724,30 @@
         el.style.transform = 'translateY(6px)';
         setTimeout(() => el.remove(), 300);
       }, 3000);
+    }
+
+    // Altitude du terrain au point (modèle numérique de terrain Open-Meteo, ~90 m de résolution)
+    async function fetchElevation(lat, lon) {
+      try {
+        const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);
+        if (!r.ok) return null;
+        const j = await r.json();
+        const v = Array.isArray(j.elevation) ? j.elevation[0] : null;
+        return Number.isFinite(v) ? Math.max(0, Math.round(v)) : null;
+      } catch (e) { return null; }
+    }
+
+    // Altitude automatique : prise au point placé sur la carte, sauf si le spot a été corrigé à la main (altManual)
+    async function refreshSpotAltitude(spot) {
+      if (spot.altManual) return false;
+      const alt = await fetchElevation(spot.lat, spot.lon);
+      if (alt == null || alt === spot.altitude) return false;
+      spot.altitude = alt;
+      return true;
+    }
+    async function refreshAllAltitudes() {
+      const changed = await Promise.all(state.spots.map(refreshSpotAltitude));
+      if (changed.some(Boolean)) { saveSpotsToStorage(); renderAll(); }
     }
 
     function loadSpotsFromStorage() {
@@ -1316,7 +1340,7 @@
           shortName: `Déco ${state.spots.length + 1}`,
           lat,
           lon,
-          altitude: 400,
+          altitude: 0,
           type: 'Décollage Personnalisé',
           description: 'Site ajouté manuellement sur la carte. Ajustez son secteur dans le panneau d’édition.',
           minDeg: 180,
@@ -1340,6 +1364,13 @@
         saveSpotsToStorage();
         refreshAllForecasts(false);
         showToast('Nouveau décollage ajouté sur la carte', 'success');
+        fetchElevation(lat, lon).then((alt) => {
+          if (alt == null) return;
+          newSpot.altitude = alt;
+          saveSpotsToStorage();
+          renderAll();
+          refreshAllForecasts(false);
+        });
       });
     }
 
@@ -1535,6 +1566,7 @@
       if (!spot) return;
       document.getElementById('editSpotName').value = spot.name;
       document.getElementById('editSpotAlt').value = spot.altitude;
+      { const b = document.getElementById('altModeBadge'); if (b) { b.textContent = spot.altManual ? '(manuelle)' : '(auto)'; b.className = 'ml-1 text-[10px] font-semibold ' + (spot.altManual ? 'text-amber-300' : 'text-emerald-300'); } }
       document.getElementById('editSpotLat').value = spot.lat;
       document.getElementById('editSpotLon').value = spot.lon;
       document.getElementById('editMinDeg').value = spot.minDeg;
@@ -2405,6 +2437,16 @@
         }
       });
 
+      document.getElementById('autoAltBtn')?.addEventListener('click', async () => {
+        const lat = Number(document.getElementById('editSpotLat').value), lon = Number(document.getElementById('editSpotLon').value);
+        const alt = await fetchElevation(lat, lon);
+        if (alt == null) { showToast('Altitude indisponible pour le moment', 'error'); return; }
+        const spot = state.spots.find((x) => x.id === state.selectedSpotId);
+        if (!spot) return;
+        spot.altitude = alt; spot.altManual = false;
+        saveSpotsToStorage(); renderAll(); populateEditForm(spot);
+        showToast(`Altitude automatique : ${alt} m`, 'success');
+      });
       document.getElementById('editSpotForm')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const spot = state.spots.find((s) => s.id === state.selectedSpotId);
@@ -2412,9 +2454,11 @@
 
         spot.name = document.getElementById('editSpotName').value.trim() || spot.name;
         spot.shortName = spot.name;
-        spot.altitude = Number(document.getElementById('editSpotAlt').value) || spot.altitude;
+        { const altRaw = document.getElementById('editSpotAlt').value; if (altRaw !== '' && Number.isFinite(Number(altRaw))) { const v = Math.max(0, Math.round(Number(altRaw))); if (v !== spot.altitude) { spot.altitude = v; spot.altManual = true; } } }
+        const oldLat = spot.lat, oldLon = spot.lon;
         spot.lat = Number(document.getElementById('editSpotLat').value) || spot.lat;
         spot.lon = Number(document.getElementById('editSpotLon').value) || spot.lon;
+        if (!spot.altManual && (spot.lat !== oldLat || spot.lon !== oldLon)) refreshSpotAltitude(spot);
         spot.minDeg = normalizeAngle(Number(document.getElementById('editMinDeg').value));
         spot.maxDeg = normalizeAngle(Number(document.getElementById('editMaxDeg').value));
         spot.minSpeed = toKmh(Number(document.getElementById('editMinSpeed').value));
@@ -2491,9 +2535,18 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       state.spots = loadSpotsFromStorage();
+      // Correction unique : Mont Rose était enregistré à 400 m (valeur par défaut) alors qu'il est au bord de la mer
+      try {
+        if (!localStorage.getItem('parawind_fix_montrose_alt')) {
+          const mr = state.spots.find((x) => x.id === 'custom-1797030436282' && x.altitude === 400);
+          if (mr) { mr.altitude = 0; saveSpotsToStorage(); }
+          localStorage.setItem('parawind_fix_montrose_alt', '1');
+        }
+      } catch (e) { /* ignore */ }
       state.selectedSpotId = state.spots[0]?.id || DEFAULT_SPOTS[0].id;
       initMap();
       attachEvents();
+      refreshAllAltitudes();
       renderAll();
       refreshAllForecasts(false);
     });
