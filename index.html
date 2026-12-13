@@ -128,18 +128,14 @@
       <div class="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pt-32 sm:pt-36 xl:pt-0 xl:pr-[270px]">
         <div class="space-y-1.5">
           <div class="flex items-center flex-wrap gap-2.5">
-            <span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-semibold tracking-wide uppercase">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Provence • Bouches-du-Rhône &amp; Sainte-Baume
-            </span>
             <span id="dataSourceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 text-slate-300 text-xs font-mono">
               Chargement multi-modèles...
             </span>
           </div>
           <h1 class="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-white flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
             <span>ParaWind Provence</span>
-            <span class="whitespace-nowrap text-xs sm:text-sm font-mono font-medium px-2.5 py-0.5 rounded-md bg-cockpit-850 text-sky-400 border border-sky-500/20">
-              AROME • ICON-2I • ARPEGE • ECMWF • GFS
+            <span class="text-[11px] sm:text-xs font-mono font-medium px-2.5 py-0.5 rounded-md bg-cockpit-850 text-sky-400 border border-sky-500/20">
+              AROME • ICON-2I • ICON-EU • ARPEGE • ECMWF • HRES • AIFS • KNMI • DMI • GFS
             </span>
           </h1>
           <p class="text-xs sm:text-sm text-slate-400 max-w-3xl">
@@ -148,27 +144,11 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <div class="bg-cockpit-950/90 border border-slate-800 rounded-xl px-3 py-2">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Unité vent</div>
-            <div class="flex items-center gap-1 mt-1" id="unitToggleGroup">
-              <button type="button" data-unit="kmh" class="unit-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-sky-500 text-slate-950 transition">km/h</button>
-              <button type="button" data-unit="kt" class="unit-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-300 hover:bg-slate-800 transition">kt</button>
-              <button type="button" data-unit="ms" class="unit-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-300 hover:bg-slate-800 transition">m/s</button>
-            </div>
-          </div>
-
           <button type="button" id="refreshBtn" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-semibold text-xs sm:text-sm shadow-lg shadow-sky-500/20 transition cursor-pointer">
             <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             <span>Actualiser</span>
-          </button>
-
-          <button type="button" id="toggleAddSpotBtn" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-100 font-semibold text-xs sm:text-sm transition cursor-pointer">
-            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-            </svg>
-            <span id="toggleAddSpotLabel">Ajouter un spot</span>
           </button>
         </div>
       </div>
@@ -209,33 +189,6 @@
       <select id="spotSelect" class="min-w-0 flex-1 sm:flex-none sm:w-72 rounded-xl bg-cockpit-900 border border-slate-700 text-sm font-semibold text-white px-3 py-2 cursor-pointer focus:outline-none focus:border-sky-400"></select>
     </section>
 
-    <!-- CONTRÔLE TEMPOREL (compact) -->
-    <section class="bg-cockpit-900 border border-slate-800 rounded-xl px-3 py-2 shadow-lg space-y-1.5">
-      <div class="flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
-        <div class="flex items-center gap-1 overflow-x-auto" id="dayTabsContainer"></div>
-        <div class="flex items-center gap-1.5 md:ml-auto shrink-0">
-          <button type="button" id="prevHourBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-200 transition cursor-pointer" title="Heure précédente">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
-          </button>
-          <div class="px-2.5 h-8 inline-flex items-center rounded-lg bg-cockpit-950 border border-sky-500/30 min-w-[64px] justify-center">
-            <span id="selectedHourLabel" class="text-base font-mono font-bold text-white">--:00</span>
-            <span id="selectedDateLabel" class="hidden"></span>
-          </div>
-          <button type="button" id="nextHourBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-200 transition cursor-pointer" title="Heure suivante">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
-          </button>
-          <button type="button" id="playTimelineBtn" class="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold text-xs transition cursor-pointer" title="Faire défiler les heures de la journée">
-            <svg id="playIcon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-            <span id="playBtnLabel">Lecture</span>
-          </button>
-        </div>
-      </div>
-      <div>
-        <input id="hourSlider" type="range" min="6" max="21" value="12" class="w-full custom-range" />
-        <div class="flex justify-between text-[9px] sm:text-[10px] font-mono leading-tight px-0.5" id="sliderTicks"></div>
-      </div>
-    </section>
-
     <!-- CARTE & DÉTAILS DU SPOT -->
     <section class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
       <div class="xl:col-span-7 bg-cockpit-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
@@ -251,16 +204,19 @@
           </div>
 
           <div class="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
+            <button type="button" id="fanListBtn" class="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche ou masque la liste des modèles sur la carte">Liste</button>
+            <button type="button" id="legendBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche ou masque la légende de la carte">Légende</button>
+            <button type="button" id="fanToggleBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche, pour chaque modèle, une flèche au spot (longueur = force du vent)">Éventail modèles</button>
             <button type="button" data-baselayer="satellite" class="baselayer-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition cursor-pointer">Satellite</button>
             <button type="button" data-baselayer="topo" class="baselayer-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer">Relief / Topo</button>
-            <button type="button" data-baselayer="dark" class="baselayer-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer">Sombre</button>
             </div>
         </div>
 
         <div class="relative h-[430px] sm:h-[500px] w-full">
           <div id="windMap" class="w-full h-full z-10"></div>
+          <div id="fanPanel" class="hidden absolute top-2 left-14 right-2 sm:left-auto sm:max-w-[400px] z-[450] bg-cockpit-950/90 backdrop-blur border border-slate-700/80 rounded-xl px-2.5 py-2 text-[10px] shadow-xl pointer-events-none"></div>
 
-          <div class="hidden sm:block absolute bottom-3 left-3 z-[450] bg-cockpit-950/90 backdrop-blur border border-slate-700/80 rounded-xl p-3 text-xs space-y-1.5 shadow-xl pointer-events-none">
+          <div id="mapLegend" class="hidden absolute bottom-3 left-3 z-[450] bg-cockpit-950/90 backdrop-blur border border-slate-700/80 rounded-xl p-3 text-xs space-y-1.5 shadow-xl pointer-events-none">
             <div class="font-semibold text-slate-200 text-[11px] uppercase tracking-wider">Légende Carte &amp; Vent</div>
             <div class="flex items-center gap-2 text-slate-300">
               <span class="w-3.5 h-3.5 rounded-sm bg-emerald-400/35 border border-emerald-400 inline-block"></span>
@@ -280,6 +236,32 @@
             </div>
           </div>
         </div>
+    <!-- CONTRÔLE TEMPOREL : juste sous la carte -->
+    <div class="border-t border-slate-800 bg-cockpit-900 px-3 py-2.5 space-y-1.5">
+      <div class="flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
+        <div class="flex items-center gap-1 overflow-x-auto" id="dayTabsContainer"></div>
+        <div class="flex items-center gap-1.5 md:ml-auto shrink-0">
+          <button type="button" id="prevHourBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-200 transition cursor-pointer" title="Heure précédente">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+          </button>
+          <div class="px-2.5 h-8 inline-flex items-center rounded-lg bg-cockpit-950 border border-sky-500/30 min-w-[64px] justify-center">
+            <span id="selectedHourLabel" class="text-base font-mono font-bold text-white">--:00</span>
+            <span id="selectedDateLabel" class="hidden"></span>
+          </div>
+          <button type="button" id="nextHourBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-200 transition cursor-pointer" title="Heure suivante">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+          </button>
+          <button type="button" id="playTimelineBtn" class="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold text-xs transition cursor-pointer" title="Faire défiler les heures de la journée">
+            <svg id="playIcon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+            <span id="playBtnLabel" class="xl:hidden">Lecture</span>
+          </button>
+        </div>
+      </div>
+      <div>
+        <input id="hourSlider" type="range" min="6" max="21" value="12" class="w-full custom-range" />
+        <div class="flex justify-between text-[9px] sm:text-[10px] font-mono leading-tight px-0.5" id="sliderTicks"></div>
+      </div>
+    </div>
       </div>
 
       <div class="xl:col-span-5 space-y-4">
@@ -442,6 +424,13 @@
           </form>
           </div>
         </div>
+
+        <button type="button" id="toggleAddSpotBtn" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-100 font-semibold text-xs sm:text-sm transition cursor-pointer">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span id="toggleAddSpotLabel">Ajouter un spot</span>
+          </button>
       </div>
     </section>
 
@@ -710,6 +699,12 @@
     let baseLayers = {};
     let sectorPolygon = null;
     let spotMarkersLayer = null;
+    let fanLayer = null;
+    const readFlag = (k) => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } };
+    const writeFlag = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* ignore */ } };
+    let legendOn = readFlag('parawind_legend');
+    let fanListOn = readFlag('parawind_fanlist');
+    let fanOn = (() => { try { return localStorage.getItem('parawind_fan') === '1'; } catch (e) { return false; } })();
 
     function showToast(message, type = 'info') {
       const container = document.getElementById('toastContainer');
@@ -1277,7 +1272,7 @@
     }
 
     function initMap() {
-      map = L.map('windMap', { zoomControl: true, scrollWheelZoom: true }).setView([43.275, 5.56], 11);
+      map = L.map('windMap', { zoomControl: true, scrollWheelZoom: true, keyboard: false }).setView([43.275, 5.56], 11);
 
       baseLayers = {
         satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
@@ -1287,15 +1282,12 @@
         topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
           attribution: 'OpenTopoMap',
           maxZoom: 17
-        }),
-        dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-          attribution: 'CARTO',
-          maxZoom: 19
         })
       };
 
       baseLayers[state.baseLayer].addTo(map);
       spotMarkersLayer = L.layerGroup().addTo(map);
+      fanLayer = L.layerGroup().addTo(map);
 
       map.on('click', (e) => {
         if (!state.addSpotMode) return;
@@ -1380,6 +1372,60 @@
       return pts;
     }
 
+    // Éventail des modèles : un bâton par modèle au spot, orienté vers d'où vient le vent (comme le secteur vert), longueur = force
+    function toggleFan() {
+      fanOn = !fanOn;
+      writeFlag('parawind_fan', fanOn);
+      renderMapOverlay();
+    }
+    function toggleFanList() { fanListOn = !fanListOn; writeFlag('parawind_fanlist', fanListOn); renderMapOverlay(); }
+    function toggleLegend() { legendOn = !legendOn; writeFlag('parawind_legend', legendOn); renderMapOverlay(); }
+    function mapBtnClass(on) {
+      return `px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${on ? 'bg-sky-500 text-slate-950 border-sky-400' : 'border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800'}`;
+    }
+    function drawModelFan(spot) {
+      const btn = document.getElementById('fanToggleBtn');
+      const panel = document.getElementById('fanPanel');
+      if (btn) btn.className = mapBtnClass(fanOn);
+      const legendBtn = document.getElementById('legendBtn');
+      if (legendBtn) legendBtn.className = mapBtnClass(legendOn);
+      document.getElementById('mapLegend')?.classList.toggle('hidden', !legendOn);
+      const listBtn = document.getElementById('fanListBtn');
+      if (listBtn) { listBtn.className = mapBtnClass(fanListOn) + (fanOn ? '' : ' hidden'); }
+      if (!fanLayer) return;
+      fanLayer.clearLayers();
+      if (!fanOn || !spot) { if (panel) panel.classList.add('hidden'); return; }
+
+      const items = [];
+      WEATHER_MODELS.filter((m) => !m.altOnly).forEach((m) => {
+        const pt = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex];
+        if (pt && pt.windSpeed != null) items.push({ name: m.short, color: m.accent, spd: pt.windSpeed, gust: pt.windGust ?? pt.windSpeed * 1.25, dir: pt.windDir ?? 0 });
+      });
+      const cons = getConsensusForSpotHour(spot.id, state.hourIndex);
+      if (cons.status !== 'unknown') items.push({ name: 'MOYENNE', color: '#ffffff', spd: cons.avgSpeed, gust: cons.avgGust, dir: cons.avgDir, main: true });
+
+      items.forEach((it) => {
+        const len = Math.round(Math.min(150, 34 + it.spd * 3.6));
+        const deg = normalizeAngle(it.dir);
+        const w = it.main ? 4 : 2;
+        const label = `${it.name} ${Math.round(fromKmh(it.spd))} R${Math.round(fromKmh(it.gust))}`;
+        const html = `<div style="position:absolute;left:0;top:0;width:0;height:0;transform:rotate(${deg}deg);transform-origin:0 0;pointer-events:none">
+            <div style="position:absolute;left:${-w / 2}px;top:${-len}px;width:${w}px;height:${len}px;background:${it.color};border-radius:2px;box-shadow:0 0 3px rgba(0,0,0,.9)"></div>
+            <div style="position:absolute;left:0;top:${-len}px;transform-origin:0 0;transform:rotate(-90deg) translate(0,-50%);white-space:nowrap;font:700 11px/1 Inter,system-ui,sans-serif;color:#070b14;background:${it.color};padding:2px 5px;border-radius:3px;box-shadow:0 0 3px rgba(0,0,0,.8)">${label}</div>
+          </div>`;
+        const icon = L.divIcon({ className: '', iconSize: [0, 0], iconAnchor: [0, 0], html });
+        fanLayer.addLayer(L.marker([spot.lat, spot.lon], { icon, interactive: false, keyboard: false, zIndexOffset: it.main ? 900 : 800 }));
+      });
+
+      if (panel && !fanListOn) panel.classList.add('hidden');
+      if (panel && fanListOn) {
+        panel.classList.remove('hidden');
+        panel.innerHTML = `<div class="font-semibold text-slate-200 uppercase tracking-wider text-[10px] mb-1">Modèles • ${String(timelineDates[state.hourIndex]?.getHours() ?? '').padStart(2, '0')}h <span class="normal-case font-normal text-slate-500">— bâton vers d'où vient le vent, longueur = force</span></div><div class="grid grid-cols-2 gap-x-3">` +
+          items.map((it) => `<div class="flex items-center gap-1.5 text-slate-300 leading-tight py-px"><span class="w-2 h-2 rounded-full shrink-0" style="background:${it.color}"></span><span class="font-semibold ${it.main ? 'text-white' : ''}">${it.name}</span><span class="ml-auto font-mono text-slate-100 whitespace-nowrap">${degToCardinal(it.dir)} ${Math.round(fromKmh(it.spd))} <span class="text-slate-400">R${Math.round(fromKmh(it.gust))}</span></span></div>`).join('') +
+          '</div>';
+      }
+    }
+
     function renderMapOverlay() {
       if (!map || !spotMarkersLayer) return;
       spotMarkersLayer.clearLayers();
@@ -1442,6 +1488,7 @@
 
         spotMarkersLayer.addLayer(marker);
       });
+      drawModelFan(activeSpot);
     }
 
     function selectSpot(spotId) {
@@ -1526,7 +1573,7 @@
         const active = d === currentDay;
         const label = d === 0 ? 'Auj.' : d === 1 ? 'Dem.' : dayDate.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
         tabsHtml += `
-          <button type="button" onclick="selectDay(${d})" class="px-2.5 h-8 rounded-lg text-xs font-semibold border shrink-0 transition cursor-pointer whitespace-nowrap ${
+          <button type="button" onclick="selectDay(${d})" class="px-2 h-8 rounded-lg text-xs font-semibold border shrink-0 transition cursor-pointer whitespace-nowrap ${
             active
               ? 'bg-sky-500 text-slate-950 border-sky-400 shadow'
               : 'bg-cockpit-950 text-slate-300 border-slate-800 hover:bg-cockpit-850'
@@ -2284,6 +2331,15 @@
     function attachEvents() {
       document.getElementById('spotSelect')?.addEventListener('change', (e) => selectSpot(e.target.value));
       document.getElementById('refreshBtn')?.addEventListener('click', () => refreshAllForecasts(true));
+      document.getElementById('fanToggleBtn')?.addEventListener('click', toggleFan);
+      document.getElementById('fanListBtn')?.addEventListener('click', toggleFanList);
+      document.getElementById('legendBtn')?.addEventListener('click', toggleLegend);
+      document.addEventListener('keydown', (e) => {
+        const t = e.target && e.target.tagName;
+        if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === 'ArrowLeft') { document.getElementById('prevHourBtn')?.click(); e.preventDefault(); }
+        else if (e.key === 'ArrowRight') { document.getElementById('nextHourBtn')?.click(); e.preventDefault(); }
+      });
 
       document.getElementById('toggleAddSpotBtn')?.addEventListener('click', () => {
         state.addSpotMode = !state.addSpotMode;
@@ -2295,19 +2351,6 @@
         state.addSpotMode = false;
         document.getElementById('addSpotBanner')?.classList.add('hidden');
         document.getElementById('toggleAddSpotLabel').textContent = 'Ajouter un spot';
-      });
-
-      document.querySelectorAll('.unit-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          state.unit = btn.dataset.unit;
-          document.querySelectorAll('.unit-btn').forEach((b) => {
-            const isActive = b.dataset.unit === state.unit;
-            b.className = isActive
-              ? 'unit-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-sky-500 text-slate-950 transition'
-              : 'unit-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-300 hover:bg-slate-800 transition';
-          });
-          renderAll();
-        });
       });
 
       document.querySelectorAll('.baselayer-btn').forEach((btn) => {
