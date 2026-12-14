@@ -447,7 +447,7 @@
         <div id="airgramModelTabs" class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"></div>
       </div>
       <div id="altitudeDayTabs" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
-      <div id="meteoParaViewContainer" class="overflow-x-auto pb-1 rounded-xl border border-slate-800 bg-slate-100 text-slate-900">
+      <div id="meteoParaViewContainer" class="overflow-x-auto rounded-xl border border-slate-800 bg-cockpit-900 text-slate-200">
         <table class="w-full text-center border-collapse min-w-[680px]" id="meteoParaProfileTable"></table>
       </div>
       <p id="airgramNote" class="hidden text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5"></p>
@@ -1711,21 +1711,28 @@
     function hasAltitudeLevels(pt) {
       return !!pt && (pt.windSpeed850 != null || pt.windSpeed900 != null || pt.windSpeed800 != null);
     }
-    function getBestModelPointAt(spotId, idx, needAltitude) {
+    // Relais automatique des modèles, comme dans Windy.app : le modèle le plus fin tant qu'il couvre l'heure,
+    // puis le suivant le plus fiable à cette échéance (au-delà de 72 h, les modèles globaux passent devant).
+    const MODEL_PRIORITY_SHORT = ['arome', 'arome_std', 'icon2i', 'icon_eu', 'arpege', 'ecmwf_hres', 'aifs', 'gfs', 'ecmwf', 'knmi', 'dmi'];
+    const MODEL_PRIORITY_LONG = ['ecmwf_hres', 'icon_eu', 'arpege', 'aifs', 'gfs', 'ecmwf', 'arome', 'arome_std', 'icon2i', 'knmi', 'dmi'];
+    function getBestModelAt(spotId, idx, needAltitude) {
       const spotData = state.forecastBySpot[spotId];
-      if (!spotData) return null;
-      const priority = ['arome', 'arome_std', 'icon2i', 'icon_eu', 'arpege', 'ecmwf', 'ecmwf_hres', 'aifs', 'knmi', 'dmi', 'gfs'];
+      if (!spotData) return { pt: null, key: null };
+      const priority = idx < 72 ? MODEL_PRIORITY_SHORT : MODEL_PRIORITY_LONG;
       if (needAltitude) {
         for (const k of priority) {
           const pt = spotData[k]?.[idx];
-          if (pt && pt.windSpeed != null && hasAltitudeLevels(pt)) return pt;
+          if (pt && pt.windSpeed != null && hasAltitudeLevels(pt)) return { pt, key: k };
         }
       }
       for (const k of priority) {
         const pt = spotData[k]?.[idx];
-        if (pt && pt.windSpeed != null) return pt;
+        if (pt && pt.windSpeed != null) return { pt, key: k };
       }
-      return null;
+      return { pt: null, key: null };
+    }
+    function getBestModelPointAt(spotId, idx, needAltitude) {
+      return getBestModelAt(spotId, idx, needAltitude).pt;
     }
 
     function renderAltitudeAirgram() {
@@ -1760,10 +1767,10 @@
       const hours = Array.from({ length: 16 }, (_, i) => i + 6);
       const pointsByHour = hours.map((h) => {
         const absIdx = dayBaseIdx + h;
-        const pt = state.airgramModelKey === 'best'
-          ? getBestModelPointAt(spot.id, absIdx, true)
-          : state.forecastBySpot[spot.id]?.[state.airgramModelKey]?.[absIdx] || null;
-        return { h, absIdx, pt };
+        let pt, key;
+        if (state.airgramModelKey === 'best') ({ pt, key } = getBestModelAt(spot.id, absIdx, true));
+        else { pt = state.forecastBySpot[spot.id]?.[state.airgramModelKey]?.[absIdx] || null; key = pt ? state.airgramModelKey : null; }
+        return { h, absIdx, pt, key };
       });
       renderMeteoParaAltitudeTable(spot, pointsByHour, activeHourOfDay);
       const noteEl = document.getElementById('airgramNote');
@@ -1777,6 +1784,28 @@
 
 
     /* ===== VUE 2 : VENT / ALTI (style Météo-Parapente) ===== */
+
+    // Échelle de couleurs façon Windy.app (km/h) : bleu → cyan → vert → jaune → orange → rouge → violet
+    const WINDY_STOPS = [
+      [0, [45, 91, 139]], [7, [58, 115, 168]], [11, [62, 134, 189]], [15, [74, 160, 204]], [18, [79, 180, 214]],
+      [21, [64, 201, 138]], [24, [61, 220, 58]], [27, [110, 220, 40]], [30, [185, 224, 34]], [34, [223, 226, 31]],
+      [37, [234, 220, 30]], [40, [234, 181, 33]], [44, [230, 154, 37]], [48, [223, 122, 38]], [54, [212, 94, 43]],
+      [62, [200, 70, 52]], [70, [176, 58, 78]], [80, [150, 53, 106]], [92, [120, 44, 134]], [110, [100, 40, 145]]
+    ];
+    function windyRgb(kmh) {
+      const v = Math.max(0, kmh);
+      if (v >= WINDY_STOPS[WINDY_STOPS.length - 1][0]) return WINDY_STOPS[WINDY_STOPS.length - 1][1];
+      for (let i = 0; i < WINDY_STOPS.length - 1; i++) {
+        const [a, ca] = WINDY_STOPS[i], [b, cb] = WINDY_STOPS[i + 1];
+        if (v >= a && v <= b) { const r = (v - a) / (b - a); return ca.map((c, k) => Math.round(c + (cb[k] - c) * r)); }
+      }
+      return WINDY_STOPS[0][1];
+    }
+    function windyCellStyle(kmh) {
+      const [r, g, b] = windyRgb(kmh);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      return { bg: `rgb(${r},${g},${b})`, fg: lum > 0.5 ? '#0f1b2a' : '#f1f5f9' };
+    }
 
     function getMeteoParaArrowColor(kmh) {
       if (kmh == null || Number.isNaN(kmh)) return '#94a3b8';
@@ -1833,10 +1862,10 @@
         const isLabel = alt % 500 === 0;
         const isSpotRow = alt === bottom;
         const axis = isLabel
-          ? `<span class="text-xs font-extrabold text-slate-700 font-mono">${alt}</span>`
+          ? `<span class="text-xs font-extrabold text-slate-200 font-mono">${alt}</span>`
           : isSpotRow
-            ? `<span class="text-[10px] font-bold text-sky-700 font-mono" title="Altitude du décollage">${alt} ▲</span>`
-            : `<span class="text-[10px] text-slate-400">-</span>`;
+            ? `<span class="text-[10px] font-bold text-sky-300 font-mono" title="Altitude du décollage">${alt} ▲</span>`
+            : `<span class="text-[10px] text-slate-600">-</span>`;
 
         const cells = pointsByHour.map(({ h, absIdx, pt }) => {
           const isSel = h === activeHourOfDay;
@@ -1844,46 +1873,61 @@
           const has = speed != null && !Number.isNaN(speed);
           const spd = has ? Math.round(speed) : null;
           const rot = has && dir != null ? normalizeAngle(dir + 180) : 0;
-          const color = getMeteoParaArrowColor(spd);
-          const weak = has && spd >= 2 && spd <= 16;
+          const cs = has ? windyCellStyle(speed) : null;
+          const selShade = isSel ? 'box-shadow: inset 0 0 0 9999px rgba(255,255,255,.22);' : '';
           return `
-            <td onclick="selectHourIndex(${absIdx})" class="py-0.5 px-1 cursor-pointer select-none transition ${
-              isSel ? 'bg-amber-300/55 border-x border-slate-500/50' : weak ? 'bg-amber-200/35 hover:bg-amber-200/60' : 'hover:bg-slate-200/70'
-            }">
+            <td onclick="selectHourIndex(${absIdx})" class="py-1 px-1 cursor-pointer select-none ${isSel ? 'border-x border-white/40' : ''}" style="${has ? `background:${cs.bg};color:${cs.fg};` : 'background:#0d1424;color:#64748b;'}${selShade}">
               <div class="flex items-center justify-center gap-1">
                 ${has ? `
-                  <svg class="w-4 h-4 shrink-0" style="color:${color}; transform: rotate(${rot}deg);" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L19 21L12 17L5 21L12 2Z" /></svg>
-                  <span class="font-mono text-[11px] font-bold text-slate-800">${formatSpeedNumber(spd, 0)}</span>
-                ` : `<span class="text-[10px] text-slate-400">—</span>`}
+                  <svg class="w-4 h-4 shrink-0" style="color:${cs.fg}; transform: rotate(${rot}deg);" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L19 21L12 17L5 21L12 2Z" /></svg>
+                  <span class="font-mono text-[11px] font-bold">${formatSpeedNumber(spd, 0)}</span>
+                ` : `<span class="text-[10px]">—</span>`}
               </div>
             </td>`;
         }).join('');
 
         return `
           <tr>
-            <td class="py-0.5 px-2 text-right font-mono sticky left-0 bg-slate-100 z-10 border-r border-slate-300 w-16 whitespace-nowrap">${axis}</td>
+            <td class="py-0.5 px-2 text-right font-mono sticky left-0 bg-cockpit-900 z-10 border-r border-slate-700 w-16 whitespace-nowrap">${axis}</td>
             ${cells}
           </tr>`;
       }).join('');
 
       const gustsRow = `
-        <tr class="border-t-2 border-slate-300 bg-slate-200/80">
-          <td class="py-2 px-2 text-right sticky left-0 bg-slate-200 z-10 border-r border-slate-300 text-[10px] font-bold text-slate-700 leading-tight">
+        <tr class="border-t-2 border-slate-700">
+          <td class="py-2 px-2 text-right sticky left-0 bg-cockpit-900 z-10 border-r border-slate-700 text-[10px] font-bold text-slate-300 leading-tight">
             <div>Rafales</div><div class="text-slate-500">sol</div>
           </td>
           ${pointsByHour.map(({ h, absIdx, pt }) => {
             const isSel = h === activeHourOfDay;
-            const g = pt?.windGust != null ? formatSpeedNumber(pt.windGust, 0) : '—';
-            return `<td onclick="selectHourIndex(${absIdx})" class="py-2 px-1 font-mono text-xs font-extrabold cursor-pointer ${isSel ? 'bg-amber-300/70 text-slate-950' : 'text-slate-800 hover:bg-slate-300/60'}">${g}</td>`;
+            const hasG = pt?.windGust != null;
+            const cs = hasG ? windyCellStyle(pt.windGust) : null;
+            const g = hasG ? formatSpeedNumber(pt.windGust, 0) : '—';
+            return `<td onclick="selectHourIndex(${absIdx})" class="py-2 px-1 font-mono text-xs font-extrabold cursor-pointer" style="${hasG ? `background:${cs.bg};color:${cs.fg};` : 'background:#0d1424;color:#64748b;'}${isSel ? 'box-shadow: inset 0 0 0 9999px rgba(255,255,255,.22);' : ''}">${g}</td>`;
           }).join('')}
         </tr>`;
 
       const hoursRow = `
-        <tr class="bg-slate-300/70 border-t border-slate-300">
-          <td class="py-2 px-2 text-right font-mono text-[10px] font-bold text-slate-500 sticky left-0 bg-slate-300/80 border-r border-slate-300">Alt (m)</td>
+        <tr class="border-t border-slate-700">
+          <td class="py-2 px-2 text-right font-mono text-[10px] font-bold text-slate-400 sticky left-0 bg-cockpit-900 border-r border-slate-700">Alt (m)</td>
           ${pointsByHour.map(({ h, absIdx }) => {
             const isSel = h === activeHourOfDay;
-            return `<td onclick="selectHourIndex(${absIdx})" class="py-2 px-1 font-mono text-xs cursor-pointer ${isSel ? 'bg-amber-300 text-slate-950 font-extrabold' : 'text-slate-700 font-semibold hover:bg-slate-200'}">${h}h</td>`;
+            return `<td onclick="selectHourIndex(${absIdx})" class="py-2 px-1 font-mono text-xs cursor-pointer ${isSel ? 'bg-sky-500 text-slate-950 font-extrabold' : 'bg-cockpit-850 text-slate-300 font-semibold hover:bg-cockpit-800'}">${h}h</td>`;
+          }).join('')}
+        </tr>`;
+
+      // Ligne « Modèle » : une cellule par série d'heures alimentée par le même modèle (relais visible)
+      const runs = [];
+      pointsByHour.forEach(({ key }) => {
+        const last = runs[runs.length - 1];
+        if (last && last.key === key) last.n += 1; else runs.push({ key, n: 1 });
+      });
+      const modelRow = `
+        <tr class="border-t border-slate-800">
+          <td class="py-1 px-2 text-right sticky left-0 bg-cockpit-900 z-10 border-r border-slate-700 text-[10px] font-bold text-slate-400">Modèle</td>
+          ${runs.map((r) => {
+            const m = WEATHER_MODELS.find((x) => x.key === r.key);
+            return `<td colspan="${r.n}" class="py-1 px-1 text-[10px] font-bold font-mono bg-cockpit-950" style="color:${m ? m.accent : '#64748b'}; border-left:2px solid ${m ? m.accent : '#334155'}">${m ? m.short : '—'}</td>`;
           }).join('')}
         </tr>`;
 
@@ -1893,11 +1937,16 @@
         ['cape', 'CAPE', 'J/kg', (v) => Math.round(v)],
         ['blh', 'Couche lim.', 'm', (v) => Math.round(v)]
       ].filter(([k]) => pointsByHour.some(({ pt }) => pt && pt[k] != null)).map(([k, name, unit, fmt]) => `
-        <tr class="border-t border-slate-300/70 bg-slate-100">
-          <td class="py-1 px-2 text-right sticky left-0 bg-slate-100 z-10 border-r border-slate-300 text-[10px] font-bold text-slate-600 leading-tight">${name}<div class="font-normal text-slate-400">${unit}</div></td>
-          ${pointsByHour.map(({ h, absIdx, pt }) => `<td onclick="selectHourIndex(${absIdx})" class="py-1 px-1 font-mono text-[11px] cursor-pointer text-slate-700 ${h === activeHourOfDay ? 'bg-amber-300/50' : ''}">${pt && pt[k] != null ? fmt(pt[k]) : '—'}</td>`).join('')}
+        <tr class="border-t border-slate-800">
+          <td class="py-1 px-2 text-right sticky left-0 bg-cockpit-900 z-10 border-r border-slate-700 text-[10px] font-bold text-slate-400 leading-tight">${name}<div class="font-normal text-slate-400">${unit}</div></td>
+          ${pointsByHour.map(({ h, absIdx, pt }) => `<td onclick="selectHourIndex(${absIdx})" class="py-1 px-1 font-mono text-[11px] cursor-pointer text-slate-300 ${h === activeHourOfDay ? 'bg-sky-500/25' : ''}">${pt && pt[k] != null ? fmt(pt[k]) : '—'}</td>`).join('')}
         </tr>`).join('');
-      mpTable.innerHTML = `<tbody>${bodyRows}${gustsRow}${extra}${hoursRow}</tbody>`;
+      mpTable.innerHTML = `<tbody>${bodyRows}${gustsRow}${extra}${hoursRow}${modelRow}</tbody>`;
+      const legendEl = document.getElementById('meteoParaLegend');
+      if (legendEl) {
+        const grad = [0, 10, 20, 30, 40, 50, 60, 80, 100].map((v) => { const [r, g, b] = windyRgb(v); return `rgb(${r},${g},${b}) ${v}%`; }).join(', ');
+        legendEl.innerHTML = `Vent (km/h) : <span class="inline-block align-middle w-40 h-2 rounded" style="background:linear-gradient(90deg, ${grad})"></span> <span class="font-mono">0 → 100</span> — Valeurs interpolées entre les niveaux du modèle, non mesurées. En « Meilleur modèle », la ligne Modèle montre quel modèle alimente chaque heure.`;
+      }
     }
 
     function setAirgramModel(modelKey) {
