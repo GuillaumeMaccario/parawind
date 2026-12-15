@@ -205,6 +205,7 @@
 
           <div class="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
             <button type="button" id="fanListBtn" class="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche ou masque la liste des modèles sur la carte">Liste</button>
+            <button type="button" id="ffvlLayerBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche discrètement les décollages FFVL (bleu, zoom 9+) et les atterrissages (jaune, zoom 11+). Clique un point pour voir la fiche.">Sites FFVL</button>
             <button type="button" id="legendBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche ou masque la légende de la carte">Légende</button>
             <button type="button" id="fanToggleBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-cockpit-850 text-slate-300 hover:bg-cockpit-800 transition cursor-pointer" title="Affiche, pour chaque modèle, une flèche au spot (longueur = force du vent)">Éventail modèles</button>
             <button type="button" data-baselayer="satellite" class="baselayer-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition cursor-pointer">Satellite</button>
@@ -748,6 +749,9 @@
     const readFlag = (k) => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } };
     const writeFlag = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* ignore */ } };
     let legendOn = readFlag('parawind_legend');
+    let ffvlMapOn = (() => { try { return localStorage.getItem('parawind_ffvlmap') !== '0'; } catch (e) { return true; } })();
+    let ffvlLandData = null, ffvlLandLoading = null;
+    let ffvlDotsLayer = null, ffvlDotsSig = '', ffvlHitIds = [];
     let fanListOn = readFlag('parawind_fanlist');
     let fanOn = (() => { try { return localStorage.getItem('parawind_fan') === '1'; } catch (e) { return false; } })();
 
@@ -909,12 +913,12 @@
         </button>`;
       }).join('') : '<p class="text-slate-400 py-2">Aucun site trouvé.</p>';
     }
-    function previewFfvl(e) {
+    function previewFfvl(e, noMove) {
       ffvlPicked = e;
       const pv = document.getElementById('ffvlPreview');
       const sec = ffvlSector(e.o);
       if (map) {
-        map.setView([e.lat, e.lon], 13);
+        if (!noMove || map.getZoom() < 11) map.setView([e.lat, e.lon], Math.max(13, noMove ? map.getZoom() : 13));
         if (ffvlPreviewMarker) map.removeLayer(ffvlPreviewMarker);
         ffvlPreviewMarker = L.circleMarker([e.lat, e.lon], { radius: 9, color: '#38bdf8', weight: 3, fillColor: '#38bdf8', fillOpacity: 0.35 }).addTo(map);
       }
@@ -927,6 +931,97 @@
         ${e.w ? `<div class="text-amber-300">${ffvlEsc(e.w)}</div>` : ''}
         <button type="button" id="ffvlAddBtn" class="w-full px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold cursor-pointer">Ajouter à mes spots</button>`;
       document.getElementById('ffvlAddBtn').addEventListener('click', addFfvlSpot);
+    }
+    /* ===== Points FFVL discrets sur la carte ===== */
+    function loadFfvlLandings() {
+      if (ffvlLandData) return Promise.resolve(ffvlLandData);
+      if (!ffvlLandLoading) {
+        ffvlLandLoading = fetch('ffvl-landings.json').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then((j) => (ffvlLandData = Array.isArray(j) ? j : []))
+          .catch(() => { ffvlLandData = []; return ffvlLandData; });
+      }
+      return ffvlLandLoading;
+    }
+    function ffvlLandingHtml(e) {
+      const st = FFVL_STATUS[e.s] || { bad: false };
+      return `<div style="max-width:260px;font-size:12px;line-height:1.35">
+        <div style="font-weight:700;font-size:13px">Atterrissage · ${ffvlEsc(ffvlTitle(e.n))}</div>
+        <div>${ffvlEsc(ffvlTitle(e.c))} (${ffvlEsc(e.z)}) · altitude ${e.a ?? '?'} m</div>
+        <div style="margin:2px 0;font-weight:600;color:${st.bad ? '#e11d48' : '#059669'}">${ffvlEsc((FFVL_STATUS[e.s] && FFVL_STATUS[e.s].label) || e.s || '')}</div>
+        ${e.w ? `<div style="color:#b45309">${ffvlEsc(e.w)}</div>` : ''}
+        ${e.r ? `<div style="color:#b45309">${ffvlEsc(e.r)}</div>` : ''}
+        ${e.d ? `<div style="color:#475569;margin-top:2px">${ffvlEsc(e.d)}</div>` : ''}
+        <div style="font-size:10px;color:#94a3b8;margin-top:3px">Source : FFVL (données ouvertes)</div></div>`;
+    }
+    function ffvlDotsEnsure() {
+      if (!map) return false;
+      if (!ffvlDotsLayer) { ffvlDotsLayer = L.layerGroup().addTo(map); }
+      return true;
+    }
+    function ffvlHitsForQuery() {
+      if (!ffvlData || document.getElementById('ffvlPanel')?.classList.contains('hidden')) return [];
+      const q = _norm((document.getElementById('ffvlSearch')?.value || '').trim());
+      if (!q) return [];
+      const taken = new Set(state.spots.map((x) => x.ffvl?.id).filter(Boolean));
+      const isDept = /^\d{2,3}$/.test(q), terms = q.split(/\s+/);
+      return ffvlData.filter((e) => !taken.has(e.id) && (isDept ? e.z === q.slice(0, 2) : (() => { const hay = _norm(`${e.n} ${e.c} ${e.z}`); return terms.every((t) => hay.includes(t)); })())).slice(0, 40);
+    }
+    function ffvlOpenFromMap(e) {
+      const panel = document.getElementById('ffvlPanel');
+      setEditPanel(true, false);
+      panel?.classList.remove('hidden');
+      previewFfvl(e, true);
+      setTimeout(() => document.getElementById('ffvlPreview')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
+    }
+    function refreshFfvlDots(force) {
+      if (!ffvlDotsEnsure()) return;
+      const hits = ffvlHitsForQuery();
+      const z = map.getZoom();
+      const showAll = ffvlMapOn && z >= 9;
+      const b = map.getBounds();
+      const sig = [ffvlMapOn, z, hits.map((h) => h.id).join(','), state.spots.length, ffvlPicked?.id, ffvlData ? ffvlData.length : 0, ffvlLandData ? ffvlLandData.length : -1, b.getSouth().toFixed(2), b.getWest().toFixed(2), b.getNorth().toFixed(2), b.getEast().toFixed(2)].join('|');
+      if (!force && sig === ffvlDotsSig) return;
+      ffvlDotsSig = sig;
+      ffvlDotsLayer.clearLayers();
+      if (!ffvlData) { if (ffvlMapOn) loadFfvl().then(() => refreshFfvlDots(true)); return; }
+      const taken = new Set(state.spots.map((x) => x.ffvl?.id).filter(Boolean));
+      const hitSet = new Set(hits.map((h) => h.id));
+      const list = [];
+      if (showAll) {
+        const pad = b.pad(0.05);
+        for (const e of ffvlData) {
+          if (taken.has(e.id) || hitSet.has(e.id)) continue;
+          if (e.lat < pad.getSouth() || e.lat > pad.getNorth() || e.lon < pad.getWest() || e.lon > pad.getEast()) continue;
+          list.push(e);
+          if (list.length >= 400) break;
+        }
+      }
+      const mk = (e, hit) => {
+        const bad = (FFVL_STATUS[e.s] || {}).bad;
+        const m = L.circleMarker([e.lat, e.lon], hit
+          ? { radius: 7, color: '#ffffff', weight: 2, fillColor: bad ? '#fb7185' : '#38bdf8', fillOpacity: 0.95, renderer: L.canvas() }
+          : { radius: z >= 12 ? 5 : 4, color: bad ? '#fb7185' : '#e0f2fe', weight: 1, fillColor: bad ? '#f43f5e' : '#38bdf8', fillOpacity: 0.55, opacity: 0.8, renderer: L.canvas() });
+        m.bindTooltip(`${ffvlTitle(e.n)} · ${e.a ?? '?'} m${e.o ? ' · ' + e.o.replace(/;/g, ' ') : ''}`, { direction: 'top', offset: [0, -4] });
+        m.on('click', () => ffvlOpenFromMap(e));
+        ffvlDotsLayer.addLayer(m);
+      };
+      list.forEach((e) => mk(e, false));
+      hits.forEach((e) => mk(e, true));
+      // Atterrissages : plus discrets encore, visibles à partir du zoom 11
+      if (ffvlMapOn && z >= 11) {
+        if (!ffvlLandData) { loadFfvlLandings().then(() => refreshFfvlDots(true)); return; }
+        const pad = b.pad(0.05);
+        let n = 0;
+        for (const e of ffvlLandData) {
+          if (e.lat < pad.getSouth() || e.lat > pad.getNorth() || e.lon < pad.getWest() || e.lon > pad.getEast()) continue;
+          const bad = (FFVL_STATUS[e.s] || {}).bad;
+          const m = L.circleMarker([e.lat, e.lon], { radius: 4, color: bad ? '#fb7185' : '#fbbf24', weight: 2, fillColor: '#0b1220', fillOpacity: 0.6, opacity: 0.9, renderer: L.canvas() });
+          m.bindTooltip(`Atterrissage · ${ffvlTitle(e.n)} · ${e.a ?? '?'} m`, { direction: 'top', offset: [0, -4] });
+          m.bindPopup(ffvlLandingHtml(e), { maxWidth: 280 });
+          ffvlDotsLayer.addLayer(m);
+          if (++n >= 300) break;
+        }
+      }
     }
     function addFfvlSpot() {
       const e = ffvlPicked;
@@ -1659,6 +1754,8 @@
 
     function initMap() {
       map = L.map('windMap', { zoomControl: true, scrollWheelZoom: true, keyboard: false }).setView([43.275, 5.56], 11);
+      map.on('moveend zoomend', () => refreshFfvlDots());
+      if (ffvlMapOn) loadFfvl().then(() => refreshFfvlDots(true));
 
       baseLayers = {
         satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
@@ -1780,6 +1877,8 @@
       const btn = document.getElementById('fanToggleBtn');
       const panel = document.getElementById('fanPanel');
       if (btn) btn.className = mapBtnClass(fanOn);
+      const ffvlBtn = document.getElementById('ffvlLayerBtn');
+      if (ffvlBtn) ffvlBtn.className = mapBtnClass(ffvlMapOn);
       const legendBtn = document.getElementById('legendBtn');
       if (legendBtn) legendBtn.className = mapBtnClass(legendOn);
       document.getElementById('mapLegend')?.classList.toggle('hidden', !legendOn);
@@ -1821,6 +1920,7 @@
 
     function renderMapOverlay() {
       if (!map || !spotMarkersLayer) return;
+      refreshFfvlDots();
       spotMarkersLayer.clearLayers();
       if (sectorPolygon) {
         map.removeLayer(sectorPolygon);
@@ -2783,6 +2883,12 @@
       document.getElementById('fanToggleBtn')?.addEventListener('click', toggleFan);
       document.getElementById('fanListBtn')?.addEventListener('click', toggleFanList);
       document.getElementById('legendBtn')?.addEventListener('click', toggleLegend);
+      document.getElementById('ffvlLayerBtn')?.addEventListener('click', () => {
+        ffvlMapOn = !ffvlMapOn;
+        try { localStorage.setItem('parawind_ffvlmap', ffvlMapOn ? '1' : '0'); } catch (e) { /* ignore */ }
+        document.getElementById('ffvlLayerBtn').className = mapBtnClass(ffvlMapOn);
+        refreshFfvlDots(true);
+      });
       document.addEventListener('keydown', (e) => {
         const t = e.target && e.target.tagName;
         if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2866,8 +2972,16 @@
         const open = panel.classList.toggle('hidden') === false;
         if (open) { renderFfvlResults(); loadFfvl().then(renderFfvlResults); setTimeout(() => document.getElementById('ffvlSearch')?.focus(), 50); }
         else if (ffvlPreviewMarker && map) { map.removeLayer(ffvlPreviewMarker); ffvlPreviewMarker = null; }
+        refreshFfvlDots(true);
       });
-      document.getElementById('ffvlSearch')?.addEventListener('input', renderFfvlResults);
+      document.getElementById('ffvlSearch')?.addEventListener('input', () => {
+        renderFfvlResults();
+        refreshFfvlDots(true);
+        const hits = ffvlHitsForQuery();
+        if (map && hits.length && document.getElementById('ffvlSearch').value.trim().length >= 3) {
+          map.fitBounds(L.latLngBounds(hits.map((h) => [h.lat, h.lon])), { padding: [40, 40], maxZoom: 12, animate: false });
+        }
+      });
       document.getElementById('ffvlResults')?.addEventListener('change', (ev) => {
         if (ev.target.id !== 'ffvlFileInput') return;
         const file = ev.target.files?.[0];
