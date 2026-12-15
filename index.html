@@ -363,6 +363,8 @@
                   <circle r="66" fill="none" stroke="#1e293b" stroke-width="1"/>
                   <circle r="33" fill="none" stroke="#1e293b" stroke-width="1"/>
                   <g id="sectorDialTicks"></g>
+                  <path id="sectorDialFfvlNok" d="" fill="rgba(248,113,113,0.14)" stroke="none" style="pointer-events:none"/>
+                  <path id="sectorDialFfvl" d="" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3" stroke-linejoin="round" style="pointer-events:none"/>
                   <path id="sectorDialWedge" d="" fill="rgba(52,211,153,0.28)" stroke="#34d399" stroke-width="1.6" stroke-linejoin="round"/>
                   <line id="sectorDialLine" x1="0" y1="0" x2="0" y2="-100" stroke="#6ee7b7" stroke-width="1.4" stroke-dasharray="3 3"/>
                   <circle id="sectorDialHandle" cx="0" cy="-100" r="8" fill="#34d399" stroke="#ecfdf5" stroke-width="2.2"/>
@@ -378,6 +380,10 @@
                     <select id="sectorWidthSelect" class="w-full px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white font-mono focus:border-sky-400 focus:outline-none cursor-pointer"></select>
                   </div>
                   <div id="sectorReadout" class="text-[12px] font-mono text-emerald-300 leading-snug"></div>
+                  <div id="ffvlSectorInfo" class="hidden text-[11px] leading-snug rounded-lg border border-sky-500/30 bg-sky-500/5 p-2 space-y-1">
+                    <div id="ffvlSectorText" class="text-sky-200"></div>
+                    <button type="button" id="ffvlApplyBtn" class="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 font-semibold cursor-pointer">Appliquer l'orientation FFVL</button>
+                  </div>
                   <p class="text-[11px] text-slate-500 leading-snug">Cliquez ou faites glisser sur le cadran pour orienter le secteur. Flèches du clavier : ±5° (Maj : ±1°).</p>
                 </div>
               </div>
@@ -412,6 +418,11 @@
             </div>
             <p class="text-[11px] text-slate-500">Au-delà de la pluie max : non favorable. Au-delà du CAPE max : spot limité (risque orageux). Le mistral (NO–N fort) est détecté automatiquement.</p>
 
+            <label class="flex items-center gap-2 text-slate-300 cursor-pointer select-none">
+              <input id="editInGrid" type="checkbox" class="accent-emerald-500 w-4 h-4" />
+              <span>Afficher ce spot dans « Où voler cette semaine »</span>
+            </label>
+
             <div class="flex items-center justify-between gap-2 pt-1">
               <button type="button" id="deleteCustomSpotBtn" class="hidden px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-semibold transition cursor-pointer">
                 Supprimer ce spot
@@ -431,6 +442,22 @@
             </svg>
             <span id="toggleAddSpotLabel">Ajouter un spot</span>
           </button>
+
+        <button type="button" id="ffvlOpenBtn" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-100 font-semibold text-xs sm:text-sm transition cursor-pointer">
+          <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4.3-4.3"/></svg>
+          <span>Ajouter depuis la FFVL</span>
+        </button>
+        <div id="ffvlPanel" class="hidden rounded-xl border border-slate-700 bg-cockpit-950/70 p-3 space-y-2 text-xs">
+          <input id="ffvlSearch" type="search" autocomplete="off" placeholder="Nom, commune ou n° de département (ex. 05, Annecy, Ventoux)" class="w-full px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white focus:border-sky-400 focus:outline-none" />
+          <div id="ffvlResults" class="max-h-64 overflow-y-auto space-y-1"></div>
+          <div id="ffvlPreview" class="hidden rounded-lg border border-sky-500/30 bg-sky-500/5 p-2.5 space-y-1.5"></div>
+          <p class="text-[10px] text-slate-500">Source : FFVL, liste des sites de pratique de vol libre (données ouvertes). Les sites déjà ajoutés n'apparaissent pas.</p>
+        </div>
+
+        <details id="ffvlCard" class="hidden rounded-xl border border-slate-700 bg-cockpit-950/70 text-xs">
+          <summary class="cursor-pointer select-none px-3 py-2.5 font-semibold text-slate-200 flex items-center gap-2 flex-wrap"><span>Fiche FFVL</span><span id="ffvlCardBadge"></span></summary>
+          <div id="ffvlCardBody" class="px-3 pb-3 space-y-1.5 text-slate-300"></div>
+        </details>
       </div>
     </section>
 
@@ -750,6 +777,178 @@
       if (changed.some(Boolean)) { saveSpotsToStorage(); renderAll(); }
     }
 
+    /* ===== FFVL : liste des sites de pratique (fichier ffvl-sites.json, chargé à la demande) ===== */
+    const FFVL_STATUS = {
+      actif: { label: 'Actif', bad: false },
+      actif_autorisation_systematique_requise: { label: 'Autorisation requise', bad: true },
+      interdit: { label: 'Interdit', bad: true },
+      interdit_sauf_autorisation: { label: 'Interdit sauf autorisation', bad: true },
+      non_praticable_temporaire: { label: 'Impraticable (temporaire)', bad: true }
+    };
+    const COMPASS_IDX = { N: 0, NE: 1, E: 2, SE: 3, S: 4, SO: 5, O: 6, NO: 7 };
+    const COMPASS_ORDER = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+    let ffvlData = null, ffvlLoading = null, ffvlPreviewMarker = null, ffvlPicked = null;
+
+    function ffvlLetters(str) {
+      return String(str || '').split(/[;,\s]+/).map((x) => x.trim().toUpperCase()).filter((x) => x in COMPASS_IDX);
+    }
+    // Plus grand arc continu des orientations FFVL -> secteur du spot (min -> max, sens horaire)
+    function ffvlSector(str) {
+      const set = new Set(ffvlLetters(str).map((l) => COMPASS_IDX[l]));
+      if (!set.size) return null;
+      if (set.size === 8) return { min: 0, max: 359, width: 360, text: 'toutes' };
+      let best = null;
+      for (const i of set) {
+        if (set.has((i + 7) % 8)) continue;
+        let len = 1; while (set.has((i + len) % 8)) len++;
+        if (!best || len > best.len) best = { start: i, len };
+      }
+      const min = normalizeAngle(best.start * 45 - 22.5);
+      const max = normalizeAngle((best.start + best.len - 1) * 45 + 22.5);
+      return { min, max, width: best.len * 45, partial: best.len < set.size };
+    }
+    function ffvlTitle(t) {
+      const small = new Set(['les', 'de', 'du', 'la', 'le', 'des', 'en', 'sur', 'sous', 'et', 'aux', 'au', 'd', 'l']);
+      return String(t || '').toLowerCase().replace(/[a-zà-ÿ0-9]+/g, (w, i) => (i > 0 && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)));
+    }
+    function ffvlSlim(e) { return { id: e.id, n: e.n, a: e.a, o: e.o, x: e.x, s: e.s, w: e.w, al: e.al, d: e.d }; }
+    function loadFfvl() {
+      if (ffvlData) return Promise.resolve(ffvlData);
+      if (!ffvlLoading) {
+        ffvlLoading = fetch('ffvl-sites.json').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then((j) => { ffvlData = Array.isArray(j) ? j : []; return ffvlData; })
+          .catch((e) => { ffvlLoading = null; console.warn('FFVL indisponible', e); return null; });
+      }
+      return ffvlLoading;
+    }
+    // Rattache chaque spot à son site FFVL (le plus proche à moins de 400 m) pour la fiche et l'orientation conseillée
+    async function attachFfvlToSpots() {
+      const data = await loadFfvl();
+      if (!data) return;
+      let changed = false;
+      state.spots.forEach((sp) => {
+        if (sp.ffvl) return;
+        let best = null, bd = 0.4;
+        for (const e of data) {
+          if (Math.abs(e.lat - sp.lat) > 0.01 || Math.abs(e.lon - sp.lon) > 0.015) continue;
+          const d = _distKm(sp.lat, sp.lon, e.lat, e.lon);
+          if (d < bd) { bd = d; best = e; }
+        }
+        if (best) { sp.ffvl = ffvlSlim(best); changed = true; }
+      });
+      if (changed) { saveSpotsToStorage(); renderAll(); }
+    }
+    function ffvlBadge(status) {
+      const st = FFVL_STATUS[status] || { label: status || '—', bad: false };
+      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${st.bad ? 'bg-rose-500/15 text-rose-300 border-rose-500/40' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'}">${st.label}</span>`;
+    }
+    function ffvlEsc(t) { return String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+    function renderFfvlResults() {
+      const box = document.getElementById('ffvlResults');
+      if (!box) return;
+      if (!ffvlData) { box.innerHTML = '<p class="text-slate-400 py-2">Chargement de la liste FFVL…</p>'; return; }
+      const q = _norm(document.getElementById('ffvlSearch').value.trim());
+      if (!q) { box.innerHTML = '<p class="text-slate-400 py-2">Tape un nom, une commune ou un numéro de département.</p>'; return; }
+      const taken = new Set(state.spots.map((x) => x.ffvl?.id).filter(Boolean));
+      const isDept = /^\d{2,3}$/.test(q);
+      const terms = q.split(/\s+/);
+      const hits = ffvlData.filter((e) => {
+        if (taken.has(e.id)) return false;
+        if (isDept) return e.z === q.slice(0, 2);
+        const hay = _norm(`${e.n} ${e.c} ${e.z}`);
+        return terms.every((t) => hay.includes(t));
+      }).slice(0, 40);
+      box.innerHTML = hits.length ? hits.map((e) => {
+        const st = FFVL_STATUS[e.s] || { bad: false };
+        return `<button type="button" data-ffvl="${e.id}" class="w-full text-left px-2.5 py-1.5 rounded-lg border ${st.bad ? 'border-rose-500/40 bg-rose-500/5' : 'border-slate-800 bg-cockpit-900'} hover:border-sky-400/60 cursor-pointer">
+          <div class="flex items-center justify-between gap-2"><span class="font-semibold ${st.bad ? 'text-rose-300' : 'text-slate-100'}">${ffvlEsc(ffvlTitle(e.n))}</span><span class="text-[10px] font-mono text-slate-400 shrink-0">${e.a ?? '—'} m</span></div>
+          <div class="text-[10px] text-slate-400">${ffvlEsc(ffvlTitle(e.c))} (${e.z}) · ${ffvlEsc(e.o.replace(/;/g, ' · ') || 'orientation non précisée')}${st.bad ? ` · <span class="text-rose-300 font-semibold">${FFVL_STATUS[e.s]?.label || e.s}</span>` : ''}</div>
+        </button>`;
+      }).join('') : '<p class="text-slate-400 py-2">Aucun site trouvé.</p>';
+    }
+    function previewFfvl(e) {
+      ffvlPicked = e;
+      const pv = document.getElementById('ffvlPreview');
+      const sec = ffvlSector(e.o);
+      if (map) {
+        map.setView([e.lat, e.lon], 13);
+        if (ffvlPreviewMarker) map.removeLayer(ffvlPreviewMarker);
+        ffvlPreviewMarker = L.circleMarker([e.lat, e.lon], { radius: 9, color: '#38bdf8', weight: 3, fillColor: '#38bdf8', fillOpacity: 0.35 }).addTo(map);
+      }
+      pv.classList.remove('hidden');
+      pv.innerHTML = `<div class="flex items-center justify-between gap-2 flex-wrap"><span class="font-bold text-slate-100">${ffvlEsc(ffvlTitle(e.n))}</span>${ffvlBadge(e.s)}</div>
+        <div class="text-slate-300">${ffvlEsc(ffvlTitle(e.c))} (${e.z}) · altitude ${e.a ?? '?'} m</div>
+        <div class="text-sky-200">Orientations FFVL : ${ffvlEsc(e.o.replace(/;/g, ' · ') || 'non précisées')}${sec && sec.width < 360 ? ` (${Math.round(sec.min)}° → ${Math.round(sec.max)}°)` : ''}</div>
+        ${e.x ? `<div class="text-rose-300">Déconseillé : ${ffvlEsc(e.x.replace(/;/g, ' · '))}</div>` : ''}
+        ${e.al ? `<div class="text-rose-300 font-semibold">⚠ ${ffvlEsc(e.al)}</div>` : ''}
+        ${e.w ? `<div class="text-amber-300">${ffvlEsc(e.w)}</div>` : ''}
+        <button type="button" id="ffvlAddBtn" class="w-full px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold cursor-pointer">Ajouter à mes spots</button>`;
+      document.getElementById('ffvlAddBtn').addEventListener('click', addFfvlSpot);
+    }
+    function addFfvlSpot() {
+      const e = ffvlPicked;
+      if (!e) return;
+      const sec = ffvlSector(e.o) || { min: 180, max: 270 };
+      const name = ffvlTitle(e.n);
+      const sp = {
+        id: `ffvl-${e.id}`, name, shortName: name, lat: e.lat, lon: e.lon,
+        altitude: e.a ?? 0, altManual: true,
+        type: 'Décollage FFVL', description: `Site FFVL n° ${e.id} (${ffvlTitle(e.c)}). Secteur réglé d'après les orientations FFVL ; ajustez-le si besoin.`,
+        minDeg: sec.min, maxDeg: sec.max, minSpeed: 5, maxSpeed: 25, maxGust: 30,
+        isCustom: true, inGrid: true, ffvl: ffvlSlim(e),
+        links: [
+          { label: 'OpenWindMap', url: 'https://www.openwindmap.org/' },
+          { label: 'Météo-Parapente', url: `https://meteo-parapente.com/#/${e.lat},${e.lon},13` }
+        ]
+      };
+      state.spots.push(sp);
+      state.selectedSpotId = sp.id;
+      if (ffvlPreviewMarker && map) { map.removeLayer(ffvlPreviewMarker); ffvlPreviewMarker = null; }
+      document.getElementById('ffvlPanel')?.classList.add('hidden');
+      document.getElementById('ffvlPreview')?.classList.add('hidden');
+      ffvlPicked = null;
+      saveSpotsToStorage();
+      setEditPanel(true, false);
+      refreshAllForecasts(false);
+      showToast(FFVL_STATUS[e.s]?.bad ? `Spot ajouté — attention : ${FFVL_STATUS[e.s].label}` : 'Spot FFVL ajouté', FFVL_STATUS[e.s]?.bad ? 'error' : 'success');
+    }
+
+    function renderFfvlCard(spot) {
+      const card = document.getElementById('ffvlCard');
+      if (!card) return;
+      const f = spot?.ffvl;
+      if (!f) { card.classList.add('hidden'); return; }
+      card.classList.remove('hidden');
+      const st = FFVL_STATUS[f.s] || { bad: false };
+      document.getElementById('ffvlCardBadge').innerHTML = ffvlBadge(f.s) + (f.al ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/40">Alerte</span>' : '');
+      card.open = !!(st.bad || f.al);
+      document.getElementById('ffvlCardBody').innerHTML = `
+        ${f.al ? `<div class="text-rose-300 font-semibold">⚠ ${ffvlEsc(f.al)}</div>` : ''}
+        <div>Altitude du décollage : <span class="font-mono text-slate-100">${f.a ?? '?'} m</span></div>
+        <div>Orientations conseillées : <span class="text-sky-200">${ffvlEsc(f.o.replace(/;/g, ' · ') || 'non précisées')}</span></div>
+        ${f.x ? `<div>Déconseillé : <span class="text-rose-300">${ffvlEsc(f.x.replace(/;/g, ' · '))}</span></div>` : ''}
+        ${f.w ? `<div class="text-amber-300">${ffvlEsc(f.w)}</div>` : ''}
+        ${f.d ? `<div class="text-slate-400 leading-snug">${ffvlEsc(f.d)}${f.d.length >= 318 ? '…' : ''}</div>` : ''}
+        <div class="text-[10px] text-slate-500">Source : FFVL (données ouvertes)</div>`;
+    }
+    function wedgePathFor(a1, a2, r) {
+      const w = ((a2 - a1) % 360 + 360) % 360 || 360;
+      const [x1, y1] = _polar(a1, r), [x2, y2] = _polar(a2, r);
+      return w >= 359.5 ? `M0,-${r} A${r},${r} 0 1 1 0,${r} A${r},${r} 0 1 1 0,-${r} Z` : `M0,0 L${x1.toFixed(2)},${y1.toFixed(2)} A${r},${r} 0 ${w > 180 ? 1 : 0} 1 ${x2.toFixed(2)},${y2.toFixed(2)} Z`;
+    }
+    function updateFfvlDial(spot) {
+      const okP = document.getElementById('sectorDialFfvl'), nokP = document.getElementById('sectorDialFfvlNok');
+      const info = document.getElementById('ffvlSectorInfo');
+      const f = spot?.ffvl;
+      const sec = f ? ffvlSector(f.o) : null;
+      if (!sec) { okP?.setAttribute('d', ''); nokP?.setAttribute('d', ''); info?.classList.add('hidden'); return; }
+      okP.setAttribute('d', wedgePathFor(sec.min, sec.max, 96));
+      nokP.setAttribute('d', ffvlLetters(f.x).map((l) => { const c = COMPASS_IDX[l] * 45; return wedgePathFor(c - 22.5, c + 22.5, 100); }).join(' '));
+      info.classList.remove('hidden');
+      document.getElementById('ffvlSectorText').innerHTML = `FFVL : <b>${ffvlEsc(f.o.replace(/;/g, ' · '))}</b>${sec.width < 360 ? ` (${Math.round(sec.min)}° → ${Math.round(sec.max)}°)` : ''}${f.x ? `<br><span class="text-rose-300">Déconseillé : ${ffvlEsc(f.x.replace(/;/g, ' · '))}</span>` : ''}<br><span class="text-slate-400">Contour pointillé bleu sur le cadran.</span>`;
+    }
+
     function loadSpotsFromStorage() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -1013,14 +1212,20 @@
         flags.push({ icon: '⚡', short: 'Orage', txt: `Risque orageux (CAPE ${Math.round(cape)} J/kg)` });
         finalScore = Math.min(finalScore, 45);
       }
-      if ((d925 >= 285 || d925 <= 25) && ((s925 ?? 0) >= 35 || avgGust >= 50) && !isAngleInSector(avgDir, spot.minDeg, spot.maxDeg)) {
-        flags.push({ icon: '🌬', short: 'Mistral', txt: `Mistral probable (NO–N, ${Math.round(Math.max(s925 ?? 0, avgGust))} km/h)` });
-        finalScore = Math.min(finalScore, 35);
+      {
+        // Vent fort : en Provence/Languedoc on parle de mistral (NO–N) ; ailleurs, vent fort de n'importe quelle direction.
+        const mz = spot.lat < 44.4 && spot.lon > 2.5 && spot.lon < 8;
+        const dirOk = mz ? (d925 >= 285 || d925 <= 25) : true;
+        if (dirOk && ((s925 ?? 0) >= 35 || avgGust >= 50) && !isAngleInSector(avgDir, spot.minDeg, spot.maxDeg)) {
+          const spd = Math.round(Math.max(s925 ?? 0, avgGust));
+          flags.push({ icon: '🌬', short: mz ? 'Mistral' : 'Vent fort', txt: mz ? `Mistral probable (NO–N, ${spd} km/h)` : `Vent fort (${spd} km/h)` });
+          finalScore = Math.min(finalScore, 35);
+        }
       }
       // Vent en altitude, relatif à l'altitude du décollage :
       //  - couches basses (du décollage à +900 m) : prioritaires, 30 km/h = à surveiller, 40 km/h = on ne vole pas
       //  - couches plus hautes (+900 à +1500 m) : moins déterminantes, seuil plus tardif (45 km/h = à surveiller)
-      const LEVELS = [['windSpeed950', 540], ['windSpeed925', 770], ['windSpeed900', 1000], ['windSpeed850', 1460], ['windSpeed800', 1950]];
+      const LEVELS = [['windSpeed950', 540], ['windSpeed925', 770], ['windSpeed900', 1000], ['windSpeed850', 1460], ['windSpeed800', 1950], ['windSpeed700', 3010]];
       const sAlt = spot.altitude || 0;
       const aloftLevels = LEVELS
         .map(([k, h]) => ({ v: wxAvg(k), alt: h }))
@@ -1095,7 +1300,9 @@
           'wind_speed_850hPa',
           'wind_direction_850hPa',
           'wind_speed_800hPa',
-          'wind_direction_800hPa'
+          'wind_direction_800hPa',
+          'wind_speed_700hPa',
+          'wind_direction_700hPa'
         ].join(','),
         wind_speed_unit: 'kmh',
         timezone: 'Europe/Paris',
@@ -1128,7 +1335,9 @@
           windSpeed850: h.wind_speed_850hPa?.[idx] ?? null,
           windDir850: h.wind_direction_850hPa?.[idx] ?? null,
           windSpeed800: h.wind_speed_800hPa?.[idx] ?? null,
-          windDir800: h.wind_direction_800hPa?.[idx] ?? null
+          windDir800: h.wind_direction_800hPa?.[idx] ?? null,
+          windSpeed700: h.wind_speed_700hPa?.[idx] ?? null,
+          windDir700: h.wind_direction_700hPa?.[idx] ?? null
         };
       }
       return out;
@@ -1566,12 +1775,15 @@
       if (!spot) return;
       document.getElementById('editSpotName').value = spot.name;
       document.getElementById('editSpotAlt').value = spot.altitude;
-      { const b = document.getElementById('altModeBadge'); if (b) { b.textContent = spot.altManual ? '(manuelle)' : '(auto)'; b.className = 'ml-1 text-[10px] font-semibold ' + (spot.altManual ? 'text-amber-300' : 'text-emerald-300'); } }
+      { const b = document.getElementById('altModeBadge'); if (b) { b.textContent = spot.altManual ? (spot.ffvl && spot.altitude === spot.ffvl.a ? '(FFVL)' : '(manuelle)') : '(auto)'; b.className = 'ml-1 text-[10px] font-semibold ' + (spot.altManual ? 'text-amber-300' : 'text-emerald-300'); } }
       document.getElementById('editSpotLat').value = spot.lat;
       document.getElementById('editSpotLon').value = spot.lon;
       document.getElementById('editMinDeg').value = spot.minDeg;
       document.getElementById('editMaxDeg').value = spot.maxDeg;
       syncSectorDialFromInputs();
+      updateFfvlDial(spot);
+      renderFfvlCard(spot);
+      { const g = document.getElementById('editInGrid'); if (g) g.checked = spot.inGrid !== false; }
       document.getElementById('editMinSpeed').value = Number(fromKmh(spot.minSpeed).toFixed(1));
       document.getElementById('editMaxSpeed').value = Number(fromKmh(spot.maxSpeed).toFixed(1));
       document.getElementById('editMaxGust').value = Number(fromKmh(spot.maxGust).toFixed(1));
@@ -1709,7 +1921,7 @@
 
 
     function hasAltitudeLevels(pt) {
-      return !!pt && (pt.windSpeed850 != null || pt.windSpeed900 != null || pt.windSpeed800 != null);
+      return !!pt && (pt.windSpeed850 != null || pt.windSpeed900 != null || pt.windSpeed800 != null || pt.windSpeed700 != null);
     }
     // Relais automatique des modèles, comme dans Windy.app : le modèle le plus fin tant qu'il couvre l'heure,
     // puis le suivant le plus fiable à cette échéance (au-delà de 72 h, les modèles globaux passent devant).
@@ -1828,7 +2040,8 @@
         { alt: 760, spd: pt.windSpeed925, dir: pt.windDir925 },
         { alt: 990, spd: pt.windSpeed900, dir: pt.windDir900 },
         { alt: 1460, spd: pt.windSpeed850, dir: pt.windDir850 },
-        { alt: 1950, spd: pt.windSpeed800, dir: pt.windDir800 }
+        { alt: 1950, spd: pt.windSpeed800, dir: pt.windDir800 },
+        { alt: 3010, spd: pt.windSpeed700, dir: pt.windDir700 }
       ].filter((a) => a.spd != null && a.dir != null && !Number.isNaN(a.spd))
        .sort((a, b) => a.alt - b.alt);
 
@@ -1853,7 +2066,8 @@
       const mpTable = document.getElementById('meteoParaProfileTable');
       if (!mpTable || !spot) return;
 
-      const STEP = 125, TOP = 2000;
+      const STEP = 125;
+      const TOP = (spot.altitude ?? 0) > 1300 ? Math.ceil(((spot.altitude ?? 0) + 1800) / STEP) * STEP : 2000;
       const bottom = Math.max(0, Math.floor((spot.altitude ?? 0) / STEP) * STEP);
       const altSteps = [];
       for (let a = TOP; a >= bottom; a -= STEP) altSteps.push(a);
@@ -2176,7 +2390,8 @@
       const bestEl = document.getElementById('verdictBest');
       if (!table || !state.spots.length) return;
       const days = Array.from({ length: 7 }, (_, d) => d);
-      const grid = state.spots.map((spot) => ({ spot, cells: days.map((d) => computeDayVerdict(spot, d)) }));
+      const gridSpots = state.spots.filter((x) => x.inGrid !== false);
+      const grid = (gridSpots.length ? gridSpots : state.spots).map((spot) => ({ spot, cells: days.map((d) => computeDayVerdict(spot, d)) }));
 
       // meilleur spot de chaque jour
       // meilleurs spots de chaque jour : le meilleur (score >= 65) + tout spot proche de lui (<= 12 points d'écart, score >= 65)
@@ -2486,6 +2701,28 @@
         }
       });
 
+      document.getElementById('ffvlOpenBtn')?.addEventListener('click', () => {
+        const panel = document.getElementById('ffvlPanel');
+        const open = panel.classList.toggle('hidden') === false;
+        if (open) { renderFfvlResults(); loadFfvl().then(renderFfvlResults); setTimeout(() => document.getElementById('ffvlSearch')?.focus(), 50); }
+        else if (ffvlPreviewMarker && map) { map.removeLayer(ffvlPreviewMarker); ffvlPreviewMarker = null; }
+      });
+      document.getElementById('ffvlSearch')?.addEventListener('input', renderFfvlResults);
+      document.getElementById('ffvlResults')?.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-ffvl]');
+        if (!b || !ffvlData) return;
+        const e = ffvlData.find((x) => String(x.id) === b.dataset.ffvl);
+        if (e) previewFfvl(e);
+      });
+      document.getElementById('ffvlApplyBtn')?.addEventListener('click', () => {
+        const spot = state.spots.find((x) => x.id === state.selectedSpotId);
+        const sec = spot?.ffvl ? ffvlSector(spot.ffvl.o) : null;
+        if (!sec) return;
+        sectorDial.width = sec.width;
+        sectorDial.center = normalizeAngle(sec.min + sec.width / 2);
+        updateSectorDial(true);
+        showToast("Orientation FFVL appliquée. Clique sur Enregistrer pour valider.", 'success');
+      });
       document.getElementById('autoAltBtn')?.addEventListener('click', async () => {
         const lat = Number(document.getElementById('editSpotLat').value), lon = Number(document.getElementById('editSpotLon').value);
         const alt = await fetchElevation(lat, lon);
@@ -2502,6 +2739,7 @@
         if (!spot) return;
 
         spot.name = document.getElementById('editSpotName').value.trim() || spot.name;
+        spot.inGrid = document.getElementById('editInGrid')?.checked !== false;
         spot.shortName = spot.name;
         { const altRaw = document.getElementById('editSpotAlt').value; if (altRaw !== '' && Number.isFinite(Number(altRaw))) { const v = Math.max(0, Math.round(Number(altRaw))); if (v !== spot.altitude) { spot.altitude = v; spot.altManual = true; } } }
         const oldLat = spot.lat, oldLon = spot.lon;
@@ -2596,6 +2834,7 @@
       initMap();
       attachEvents();
       refreshAllAltitudes();
+      attachFfvlToSpots();
       renderAll();
       refreshAllForecasts(false);
     });
