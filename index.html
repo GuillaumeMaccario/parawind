@@ -859,7 +859,12 @@
       if (!data) return;
       let changed = false;
       state.spots.forEach((sp) => {
-        if (sp.ffvl) return;
+        if (sp.ffvl) {
+          // Met à jour la fiche enregistrée avec la version complète du fichier
+          const fresh = data.find((e) => e.id === sp.ffvl.id);
+          if (fresh && ((fresh.d || '') !== (sp.ffvl.d || '') || (fresh.w || '') !== (sp.ffvl.w || ''))) { sp.ffvl = ffvlSlim(fresh); changed = true; }
+          return;
+        }
         let best = null, bd = 0.4;
         for (const e of data) {
           if (Math.abs(e.lat - sp.lat) > 0.01 || Math.abs(e.lon - sp.lon) > 0.015) continue;
@@ -966,7 +971,7 @@
         <div>Orientations conseillées : <span class="text-sky-200">${ffvlEsc(f.o.replace(/;/g, ' · ') || 'non précisées')}</span></div>
         ${f.x ? `<div>Déconseillé : <span class="text-rose-300">${ffvlEsc(f.x.replace(/;/g, ' · '))}</span></div>` : ''}
         ${f.w ? `<div class="text-amber-300">${ffvlEsc(f.w)}</div>` : ''}
-        ${f.d ? `<div class="text-slate-400 leading-snug">${ffvlEsc(f.d)}${f.d.length >= 318 ? '…' : ''}</div>` : ''}
+        ${f.d ? `<div class="text-slate-400 leading-snug">${ffvlEsc(f.d)}</div>` : ''}
         <div class="text-[10px] text-slate-500">Source : FFVL (données ouvertes)</div>`;
     }
     function wedgePathFor(a1, a2, r) {
