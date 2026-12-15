@@ -454,6 +454,24 @@
           <p class="text-[10px] text-slate-500">Source : FFVL, liste des sites de pratique de vol libre (données ouvertes). Les sites déjà ajoutés n'apparaissent pas.</p>
         </div>
 
+        <button type="button" id="transferBtn" class="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-100 font-semibold text-xs sm:text-sm transition cursor-pointer">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
+          <span>Envoyer mes spots vers un autre appareil</span>
+        </button>
+        <div id="transferPanel" class="hidden rounded-xl border border-slate-700 bg-cockpit-950/70 p-3 space-y-2 text-xs">
+          <div id="transferSiteBox" class="hidden space-y-1">
+            <label class="block text-slate-400">Adresse de ton site en ligne (GitHub Pages)</label>
+            <input id="transferSiteUrl" type="url" placeholder="https://ton-nom.github.io/ton-depot/" class="w-full px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white focus:border-sky-400 focus:outline-none" />
+            <p class="text-[10px] text-slate-500">Cette page est ouverte en local : le lien doit pointer vers ton site en ligne pour marcher sur le téléphone.</p>
+          </div>
+          <p class="text-slate-300">Envoie ce lien à ton autre appareil (message, mail…), puis ouvre-le dessus : la page propose d'importer tes spots.</p>
+          <textarea id="transferLink" readonly rows="3" class="w-full px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-slate-300 font-mono text-[10px] break-all"></textarea>
+          <div class="flex gap-2">
+            <button type="button" id="transferCopyBtn" class="flex-1 px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold cursor-pointer">Copier le lien</button>
+            <button type="button" id="transferShareBtn" class="hidden flex-1 px-3 py-2 rounded-lg bg-cockpit-850 border border-slate-700 text-slate-100 font-semibold cursor-pointer">Partager…</button>
+          </div>
+        </div>
+
         <details id="ffvlCard" class="hidden rounded-xl border border-slate-700 bg-cockpit-950/70 text-xs">
           <summary class="cursor-pointer select-none px-3 py-2.5 font-semibold text-slate-200 flex items-center gap-2 flex-wrap"><span>Fiche FFVL</span><span id="ffvlCardBadge"></span></summary>
           <div id="ffvlCardBody" class="px-3 pb-3 space-y-1.5 text-slate-300"></div>
@@ -787,7 +805,8 @@
     };
     const COMPASS_IDX = { N: 0, NE: 1, E: 2, SE: 3, S: 4, SO: 5, O: 6, NO: 7 };
     const COMPASS_ORDER = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-    let ffvlData = null, ffvlLoading = null, ffvlPreviewMarker = null, ffvlPicked = null;
+    let ffvlData = null, ffvlLoading = null, ffvlPreviewMarker = null, ffvlPicked = null, ffvlFailed = false;
+    const FFVL_CACHE_KEY = 'parawind_ffvl_cache_v1';
 
     function ffvlLetters(str) {
       return String(str || '').split(/[;,\s]+/).map((x) => x.trim().toUpperCase()).filter((x) => x in COMPASS_IDX);
@@ -812,12 +831,25 @@
       return String(t || '').toLowerCase().replace(/[a-zà-ÿ0-9]+/g, (w, i) => (i > 0 && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)));
     }
     function ffvlSlim(e) { return { id: e.id, n: e.n, a: e.a, o: e.o, x: e.x, s: e.s, w: e.w, al: e.al, d: e.d }; }
+    function setFfvlData(j) {
+      ffvlData = Array.isArray(j) ? j : [];
+      ffvlFailed = false;
+      try { localStorage.setItem(FFVL_CACHE_KEY, JSON.stringify(ffvlData)); } catch (e) { /* ignore */ }
+      return ffvlData;
+    }
     function loadFfvl() {
       if (ffvlData) return Promise.resolve(ffvlData);
       if (!ffvlLoading) {
         ffvlLoading = fetch('ffvl-sites.json').then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-          .then((j) => { ffvlData = Array.isArray(j) ? j : []; return ffvlData; })
-          .catch((e) => { ffvlLoading = null; console.warn('FFVL indisponible', e); return null; });
+          .then((j) => setFfvlData(j))
+          .catch((e) => {
+            ffvlLoading = null;
+            // Page ouverte en local (file://) ou fichier absent : on tente la copie gardée dans ce navigateur
+            try { const c = JSON.parse(localStorage.getItem(FFVL_CACHE_KEY) || 'null'); if (Array.isArray(c) && c.length) { ffvlData = c; ffvlFailed = false; return ffvlData; } } catch (err) { /* ignore */ }
+            ffvlFailed = true;
+            console.warn('FFVL indisponible', e);
+            return null;
+          });
       }
       return ffvlLoading;
     }
@@ -847,7 +879,12 @@
     function renderFfvlResults() {
       const box = document.getElementById('ffvlResults');
       if (!box) return;
-      if (!ffvlData) { box.innerHTML = '<p class="text-slate-400 py-2">Chargement de la liste FFVL…</p>'; return; }
+      if (!ffvlData) {
+        box.innerHTML = ffvlFailed
+          ? `<div class="text-amber-300 py-2 space-y-1.5"><p>La liste FFVL n'a pas pu être chargée (fichier <b>ffvl-sites.json</b> introuvable à côté de la page, ou page ouverte en local).</p><label class="inline-block px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-200 font-semibold cursor-pointer">Choisir ffvl-sites.json<input id="ffvlFileInput" type="file" accept=".json,application/json" class="hidden"></label><p class="text-[10px] text-slate-500">À faire une seule fois : le fichier est ensuite gardé dans ce navigateur.</p></div>`
+          : '<p class="text-slate-400 py-2">Chargement de la liste FFVL…</p>';
+        return;
+      }
       const q = _norm(document.getElementById('ffvlSearch').value.trim());
       if (!q) { box.innerHTML = '<p class="text-slate-400 py-2">Tape un nom, une commune ou un numéro de département.</p>'; return; }
       const taken = new Set(state.spots.map((x) => x.ffvl?.id).filter(Boolean));
@@ -947,6 +984,101 @@
       nokP.setAttribute('d', ffvlLetters(f.x).map((l) => { const c = COMPASS_IDX[l] * 45; return wedgePathFor(c - 22.5, c + 22.5, 100); }).join(' '));
       info.classList.remove('hidden');
       document.getElementById('ffvlSectorText').innerHTML = `FFVL : <b>${ffvlEsc(f.o.replace(/;/g, ' · '))}</b>${sec.width < 360 ? ` (${Math.round(sec.min)}° → ${Math.round(sec.max)}°)` : ''}${f.x ? `<br><span class="text-rose-300">Déconseillé : ${ffvlEsc(f.x.replace(/;/g, ' · '))}</span>` : ''}<br><span class="text-slate-400">Contour pointillé bleu sur le cadran.</span>`;
+    }
+
+    /* ===== TRANSFERT DE SPOTS entre appareils (lien contenant les spots, sans serveur) ===== */
+    const TRANSFER_FIELDS = ['id', 'name', 'shortName', 'lat', 'lon', 'altitude', 'altManual', 'type', 'description', 'minDeg', 'maxDeg', 'minSpeed', 'maxSpeed', 'maxGust', 'maxPrecip', 'maxCape', 'isCustom', 'inGrid'];
+    function _b64url(bytes) { let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+    function _unb64url(str) { const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+    async function packSpots(list) {
+      const slim = list.map((sp) => {
+        const o = {};
+        TRANSFER_FIELDS.forEach((k) => { if (sp[k] !== undefined && sp[k] !== '') o[k] = sp[k]; });
+        if (sp.ffvl) { const { d, ...rest } = sp.ffvl; o.ffvl = rest; }
+        return o;
+      });
+      const bytes = new TextEncoder().encode(JSON.stringify(slim));
+      if (typeof CompressionStream === 'undefined') return 'p' + _b64url(bytes);
+      const cs = new CompressionStream('deflate-raw');
+      const w = cs.writable.getWriter(); w.write(bytes); w.close();
+      return 'z' + _b64url(new Uint8Array(await new Response(cs.readable).arrayBuffer()));
+    }
+    async function unpackSpots(str) {
+      let bytes = _unb64url(str.slice(1));
+      if (str[0] === 'z') {
+        const ds = new DecompressionStream('deflate-raw');
+        const w = ds.writable.getWriter(); w.write(bytes); w.close();
+        bytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+      }
+      const arr = JSON.parse(new TextDecoder().decode(bytes));
+      if (!Array.isArray(arr)) throw new Error('format');
+      return arr.filter((x) => x && typeof x.id === 'string' && Number.isFinite(x.lat) && Number.isFinite(x.lon));
+    }
+    function hydrateSpot(sp) {
+      const base = DEFAULT_SPOTS.find((d) => d.id === sp.id);
+      const out = { ...(base ? JSON.parse(JSON.stringify(base)) : {}), ...sp };
+      if (!out.links) out.links = [{ label: 'OpenWindMap', url: 'https://www.openwindmap.org/' }, { label: 'Météo-Parapente', url: `https://meteo-parapente.com/#/${out.lat},${out.lon},13` }];
+      if (!out.shortName) out.shortName = out.name;
+      if (!out.description) out.description = 'Spot importé depuis un autre appareil.';
+      return out;
+    }
+    function transferBaseUrl() {
+      if (/^https?:$/.test(location.protocol)) return location.origin + location.pathname;
+      const v = document.getElementById('transferSiteUrl')?.value.trim();
+      return v ? v.replace(/#.*$/, '') : '';
+    }
+    async function refreshTransferLink() {
+      const box = document.getElementById('transferLink');
+      if (!box) return;
+      const isFile = !/^https?:$/.test(location.protocol);
+      document.getElementById('transferSiteBox')?.classList.toggle('hidden', !isFile);
+      const base = transferBaseUrl();
+      if (!base) { box.value = ''; box.placeholder = "Renseigne l'adresse de ton site ci-dessus."; return; }
+      box.value = `${base}#spots=${await packSpots(state.spots)}`;
+    }
+    function showImportBanner(incoming) {
+      document.getElementById('importBanner')?.remove();
+      const names = incoming.map((x) => x.shortName || x.name).slice(0, 8).join(', ');
+      const div = document.createElement('div');
+      div.id = 'importBanner';
+      div.className = 'fixed inset-x-3 top-3 z-[2000] max-w-xl mx-auto rounded-2xl border border-sky-500/50 bg-cockpit-900 shadow-2xl p-4 space-y-2 text-sm text-slate-100';
+      div.innerHTML = `<div class="font-bold">Importer ${incoming.length} spot${incoming.length > 1 ? 's' : ''} depuis un autre appareil ?</div>
+        <div class="text-xs text-slate-400">${ffvlEsc(names)}${incoming.length > 8 ? '…' : ''}</div>
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" data-imp="merge" class="px-3 py-2 rounded-lg bg-sky-500 text-slate-950 font-bold cursor-pointer">Fusionner</button>
+          <button type="button" data-imp="replace" class="px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 font-semibold cursor-pointer">Remplacer ma liste</button>
+          <button type="button" data-imp="cancel" class="px-3 py-2 rounded-lg bg-cockpit-850 border border-slate-700 text-slate-300 cursor-pointer">Annuler</button>
+        </div>
+        <p class="text-[10px] text-slate-500">Fusionner : les spots du lien s'ajoutent ou mettent à jour ceux qui ont le même identifiant. Remplacer : ta liste devient celle du lien.</p>`;
+      div.addEventListener('click', (ev) => {
+        const mode = ev.target.closest('[data-imp]')?.dataset.imp;
+        if (!mode) return;
+        if (mode === 'merge') {
+          incoming.forEach((sp) => {
+            const i = state.spots.findIndex((x) => x.id === sp.id);
+            if (i >= 0) state.spots[i] = { ...state.spots[i], ...sp, links: state.spots[i].links || sp.links };
+            else state.spots.push(hydrateSpot(sp));
+          });
+        } else if (mode === 'replace') {
+          state.spots = incoming.map(hydrateSpot);
+          if (!state.spots.some((x) => x.id === state.selectedSpotId)) state.selectedSpotId = state.spots[0]?.id;
+        }
+        div.remove();
+        if (mode !== 'cancel') {
+          saveSpotsToStorage(); renderAll(); refreshAllForecasts(false); attachFfvlToSpots();
+          showToast(`${incoming.length} spot${incoming.length > 1 ? 's' : ''} importé${incoming.length > 1 ? 's' : ''}`, 'success');
+        }
+      });
+      document.body.appendChild(div);
+    }
+    async function checkImportFromUrl() {
+      const m = /^#spots=(.+)$/.exec(location.hash);
+      if (!m) return;
+      try {
+        const incoming = await unpackSpots(m[1]);
+        history.replaceState(null, '', location.pathname + location.search);
+        if (incoming.length) showImportBanner(incoming);
+      } catch (e) { showToast('Lien de transfert illisible', 'error'); }
     }
 
     function loadSpotsFromStorage() {
@@ -2701,6 +2833,29 @@
         }
       });
 
+      document.getElementById('transferBtn')?.addEventListener('click', () => {
+        const panel = document.getElementById('transferPanel');
+        const open = panel.classList.toggle('hidden') === false;
+        if (open) {
+          try { const saved = localStorage.getItem('parawind_site_url'); if (saved && !document.getElementById('transferSiteUrl').value) document.getElementById('transferSiteUrl').value = saved; } catch (e) { /* ignore */ }
+          document.getElementById('transferShareBtn')?.classList.toggle('hidden', !navigator.share);
+          refreshTransferLink();
+        }
+      });
+      document.getElementById('transferSiteUrl')?.addEventListener('input', () => {
+        try { localStorage.setItem('parawind_site_url', document.getElementById('transferSiteUrl').value.trim()); } catch (e) { /* ignore */ }
+        refreshTransferLink();
+      });
+      document.getElementById('transferCopyBtn')?.addEventListener('click', async () => {
+        const box = document.getElementById('transferLink');
+        if (!box.value) { showToast("Renseigne d'abord l'adresse de ton site", 'error'); return; }
+        try { await navigator.clipboard.writeText(box.value); } catch (e) { box.select(); document.execCommand('copy'); }
+        showToast('Lien copié', 'success');
+      });
+      document.getElementById('transferShareBtn')?.addEventListener('click', () => {
+        const url = document.getElementById('transferLink').value;
+        if (url) navigator.share({ title: 'Mes spots ParaWind', url }).catch(() => {});
+      });
       document.getElementById('ffvlOpenBtn')?.addEventListener('click', () => {
         const panel = document.getElementById('ffvlPanel');
         const open = panel.classList.toggle('hidden') === false;
@@ -2708,6 +2863,12 @@
         else if (ffvlPreviewMarker && map) { map.removeLayer(ffvlPreviewMarker); ffvlPreviewMarker = null; }
       });
       document.getElementById('ffvlSearch')?.addEventListener('input', renderFfvlResults);
+      document.getElementById('ffvlResults')?.addEventListener('change', (ev) => {
+        if (ev.target.id !== 'ffvlFileInput') return;
+        const file = ev.target.files?.[0];
+        if (!file) return;
+        file.text().then((t) => { setFfvlData(JSON.parse(t)); renderFfvlResults(); attachFfvlToSpots(); }).catch(() => showToast('Fichier FFVL illisible', 'error'));
+      });
       document.getElementById('ffvlResults')?.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-ffvl]');
         if (!b || !ffvlData) return;
@@ -2835,6 +2996,7 @@
       attachEvents();
       refreshAllAltitudes();
       attachFfvlToSpots();
+      checkImportFromUrl();
       renderAll();
       refreshAllForecasts(false);
     });
