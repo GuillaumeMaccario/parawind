@@ -1355,7 +1355,11 @@
       else if (c.avgSpeed > spot.maxSpeed) { wind += `, trop fort (maximum ${formatSpeed(spot.maxSpeed, 0)})`; issues.push('hi'); }
       if (c.avgGust > spot.maxGust) { wind += `, rafales à ${formatSpeed(c.avgGust, 0)} au-dessus de la limite`; issues.push('gust'); }
       let txt = `${c.score}/100 : ${word}. ${wind}.`;
-      if (c.flags && c.flags.length) { txt += ' ' + c.flags.map((f) => f.txt).join(' ; ') + '.'; issues.push('flag'); }
+      if (c.flags && c.flags.length) {
+        const shown = c.flags.filter((f) => f.short !== 'Vent alt.'); // le vent d'altitude a sa propre ligne
+        if (shown.length) txt += ' ' + shown.map((f) => f.txt).join(' ; ') + '.';
+        issues.push('flag');
+      }
       if (c.count) {
         const conf = c.spread < 12 ? 'modèles d\'accord' : c.spread < 25 ? 'modèles partagés' : 'modèles en désaccord, confiance faible';
         txt += c.goodCount === 0 ? ` Aucun des ${c.count} modèles ne le juge favorable.` : ` ${c.goodCount}/${c.count} modèles favorables au sol (${conf}).`;
@@ -1481,15 +1485,24 @@
       // Vent en altitude, relatif à l'altitude du décollage :
       //  - couches basses (du décollage à +900 m) : prioritaires, 30 km/h = à surveiller, 40 km/h = on ne vole pas
       //  - couches plus hautes (+900 à +1500 m) : moins déterminantes, seuil plus tardif (45 km/h = à surveiller)
+      // AROME alt. entre dans la moyenne du vent d'altitude pendant ses 48 h de prévision
+      const aromeAlt = hourIdx < 48 ? spotData.arome_std?.[hourIdx] : null;
+      const altW = 1; // même poids qu'AIFS / GFS
+      const altAvg = (k) => {
+        let sum = 0, ws = 0;
+        entries.forEach((e) => { if (e.pt[k] != null) { sum += e.pt[k] * e.w; ws += e.w; } });
+        if (aromeAlt && aromeAlt[k] != null) { sum += aromeAlt[k] * altW; ws += altW; }
+        return ws ? sum / ws : null;
+      };
       const LEVELS = [['windSpeed950', 540], ['windSpeed925', 770], ['windSpeed900', 1000], ['windSpeed850', 1460], ['windSpeed800', 1950], ['windSpeed700', 3010]];
       const sAlt = spot.altitude || 0;
       const aloftLevels = LEVELS
-        .map(([k, h]) => ({ v: wxAvg(k), alt: h }))
+        .map(([k, h]) => ({ v: altAvg(k), alt: h }))
         .filter((x) => x.v != null && x.alt >= sAlt - 100 && x.alt <= sAlt + 1500)
         .map((x) => ({ ...x, low: x.alt <= sAlt + 900 }));
       // Profil interpolé entre les niveaux de pression : on regarde chaque tranche de 100 m du décollage à +900 m
       // (ex. Cuges : jusqu'à ~1340 m), sinon un vent de 38 km/h à 1300 m passe entre 900 hPa (~1000 m) et 850 hPa (~1460 m).
-      const profile = LEVELS.map(([k, h]) => ({ v: wxAvg(k), alt: h })).filter((x) => x.v != null).sort((p, q) => p.alt - q.alt);
+      const profile = LEVELS.map(([k, h]) => ({ v: altAvg(k), alt: h })).filter((x) => x.v != null).sort((p, q) => p.alt - q.alt);
       const interpAt = (h) => {
         for (let i = 0; i < profile.length - 1; i++) {
           const p0 = profile[i], p1 = profile[i + 1];
@@ -1513,13 +1526,19 @@
         flags.push({ icon: '💨', short: 'Vent alt.', txt: `Vent très fort plus haut (${formatSpeed(highTop.v, 0)} vers ${highTop.alt} m) : à surveiller` });
         finalScore = Math.min(finalScore, 45);
       }
+      // Indicateur d'altitude à quatre niveaux (25–30 km/h : information seule, sans effet sur la note)
+      let altInfo = null;
+      if (lowTop) {
+        const lv = lowTop.v >= 40 ? 'trop fort' : lowTop.v >= 30 ? 'fort' : lowTop.v >= 25 ? 'moyen' : 'calme';
+        altInfo = { level: lv, v: lowTop.v, alt: lowTop.alt };
+      }
       if (flags.length) {
         if (finalScore <= 35) { status = 'bad'; label = `${flags[0].icon} ${flags[0].short}`; }
         else if (status === 'good') { status = 'marginal'; label = `${flags[0].icon} ${flags[0].short}`; }
       }
 
       const reason = `${goodCount}/${entries.length} modèles favorables (pondérés selon l'échéance) • Flux moyen ${degToCardinal(avgDir)} (${Math.round(avgDir)}°) à ${Math.round(fromKmh(avgSpeed))} ${state.unit}.${flags.length ? ' ' + flags.map((x) => x.icon + ' ' + x.txt).join(' • ') : ''}`;
-      return { status, label, score: finalScore, avgSpeed, avgGust, avgDir, reason, count: entries.length, goodCount, spread, flags, wx: { precip, cape, cloud, blh } };
+      return { status, label, score: finalScore, avgSpeed, avgGust, avgDir, reason, count: entries.length, goodCount, spread, flags, altInfo, wx: { precip, cape, cloud, blh } };
     }
 
     function buildTimelineTimestamps(baseIso) {
@@ -2158,6 +2177,22 @@
       score.textContent = `${cons.score}/100`;
       reason.textContent = explainVerdict(spot, cons, state.hourIndex);
       reason.style.whiteSpace = 'pre-line';
+      {
+        let altEl = document.getElementById('altLine');
+        if (!altEl) { altEl = document.createElement('div'); altEl.id = 'altLine'; reason.insertAdjacentElement('afterend', altEl); }
+        const ai = cons.altInfo;
+        if (!ai) { altEl.className = 'hidden'; }
+        else {
+          const th = {
+            'calme': ['text-emerald-300', 'bg-emerald-400', 'Calme'],
+            'moyen': ['text-amber-200', 'bg-yellow-300', `Moyen (${formatSpeed(ai.v, 0)} vers ${ai.alt} m)`],
+            'fort': ['text-orange-300', 'bg-orange-400', `Fort (${formatSpeed(ai.v, 0)} vers ${ai.alt} m), à surveiller, turbulences probables`],
+            'trop fort': ['text-rose-300', 'bg-rose-500', `Trop fort (${formatSpeed(ai.v, 0)} vers ${ai.alt} m), on ne vole pas`]
+          }[ai.level];
+          altEl.className = `mt-2 pt-2 border-t border-white/10 flex items-start gap-2 text-xs font-semibold ${th[0]}`;
+          altEl.innerHTML = `<span class="mt-1 w-2 h-2 rounded-full shrink-0 ${th[1]}"></span><span>Vent d'altitude : ${th[2]}</span>`;
+        }
+      }
 
       document.getElementById('detailSectorRange').textContent = `${spot.minDeg}° → ${spot.maxDeg}°`;
       document.getElementById('detailSectorCardinals').textContent = `${degToCardinal(spot.minDeg)} à ${degToCardinal(spot.maxDeg)}`;
