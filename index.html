@@ -586,130 +586,342 @@
   <div id="toastContainer" class="fixed bottom-4 right-4 z-[1000] flex flex-col gap-2 pointer-events-none"></div>
 
   <script>
-    // 5 décollages calibrés enregistrés en configuration officielle
+    // Mes spots réglés (export de mon appareil)
     const DEFAULT_SPOTS = [
       {
-        id: 'pey-gros',
-        name: 'Cuges-les-Pins — Pey Gros',
-        shortName: 'Pey Gros',
-        lat: 43.27168,
-        lon: 5.66848,
-        altitude: 443,
-        type: 'Thermique / Soaring Sud',
-        description: 'Décollage principal de Cuges-les-Pins (moquette Sud). Exploitable par brise thermique et flux de secteur Est-Sud-Est à Ouest-Sud-Ouest.',
-        minDeg: 83,
-        maxDeg: 243,
-        minSpeed: 0,
-        maxSpeed: 25,
-        maxGust: 28,
-        isCustom: false,
-        links: [
-          { label: 'Balise OpenWindMap (Cuges)', url: 'https://www.openwindmap.org/' },
-          { label: 'Balises FFVL PACA', url: 'https://www.balisemeteo.com/' },
-          { label: 'Météo-Parapente (Pey Gros)', url: 'https://meteo-parapente.com/#/43.27168,5.66848,13' }
-        ]
+        "id": "pey-gros",
+        "name": "Cuges-les-Pins — Pey Gros",
+        "shortName": "Cuges-les-Pins — Pey Gros",
+        "lat": 43.27168,
+        "lon": 5.66848,
+        "altitude": 441,
+        "type": "Thermique / Soaring Sud",
+        "description": "Décollage principal de Cuges-les-Pins (moquette Sud). Exploitable par brise thermique et flux de secteur Est-Sud-Est à Ouest-Sud-Ouest.",
+        "minDeg": 70,
+        "maxDeg": 230,
+        "minSpeed": 0,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": false,
+        "links": [
+          {
+            "label": "Balise OpenWindMap (Cuges)",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Balises FFVL PACA",
+            "url": "https://www.balisemeteo.com/"
+          },
+          {
+            "label": "Météo-Parapente (Pey Gros)",
+            "url": "https://meteo-parapente.com/#/43.27168,5.66848,13"
+          }
+        ],
+        "ffvl": {
+          "id": 1942,
+          "n": "CUGES-LES-PINS - PEY GROS",
+          "a": 443,
+          "o": "E;SE;S",
+          "x": "",
+          "s": "actif",
+          "w": "",
+          "al": "",
+          "d": "Les décollages de CUGES LES PINS sont tous implantés sur le territoire des Bouches du Rhône. A ce titre, seules les conventions ou baux passées avec les propriétaires nous permettent de circuler sur les Pistes DFCI pour y accéder. La circulation des véhicules à moteur est interdite toute l'année sur les DFCI des BOUCHES DU RHONES. Si vous désirez monter au décollage, prenez contact avec le club ou l'école de parapente local qui vous prêtera un laissez-passer évitant ainsi de vous faire verbaliser par les services de l'ONF. L'usage de feux nus est formellement interdit, tout autant que de fumer."
+        },
+        "inGrid": true,
+        "maxPrecip": 0.3,
+        "maxCape": 800
       },
       {
-        id: 'pierre-blanche',
-        name: 'Cuges-les-Pins — Pierre Blanche / Tête de Bourdon',
-        shortName: 'Pierre Blanche / Tête de Bourdon',
-        lat: 43.28219,
-        lon: 5.69452,
-        altitude: 535,
-        type: 'Soaring / Thermique Ouest–NO',
-        description: 'Crête orientée Ouest / Nord-Ouest au-dessus de Cuges-les-Pins. Idéal par régime de brise de mer rentrante Ouest ou Mistral modéré.',
-        minDeg: 175,
-        maxDeg: 275,
-        minSpeed: 0,
-        maxSpeed: 25,
-        maxGust: 31,
-        isCustom: false,
-        links: [
-          { label: 'Balise OpenWindMap (Sainte-Baume)', url: 'https://www.openwindmap.org/' },
-          { label: 'Holfuy Stations', url: 'https://holfuy.com/fr/map' },
-          { label: 'Météo-Parapente (Pierre Blanche)', url: 'https://meteo-parapente.com/#/43.28219,5.69452,13' }
-        ]
+        "id": "pierre-blanche",
+        "name": "Cuges-les-Pins — Pierre Blanche / Tête de Bourdon",
+        "shortName": "Cuges-les-Pins — Pierre Blanche / Tête de Bourdon",
+        "lat": 43.28219,
+        "lon": 5.69452,
+        "altitude": 535,
+        "type": "Soaring / Thermique Ouest–NO",
+        "description": "Crête orientée Ouest / Nord-Ouest au-dessus de Cuges-les-Pins. Idéal par régime de brise de mer rentrante Ouest ou Mistral modéré.",
+        "minDeg": 175,
+        "maxDeg": 275,
+        "minSpeed": 0,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": false,
+        "links": [
+          {
+            "label": "Balise OpenWindMap (Sainte-Baume)",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Holfuy Stations",
+            "url": "https://holfuy.com/fr/map"
+          },
+          {
+            "label": "Météo-Parapente (Pierre Blanche)",
+            "url": "https://meteo-parapente.com/#/43.28219,5.69452,13"
+          }
+        ],
+        "ffvl": {
+          "id": 1840,
+          "n": "CUGES LES PINS - PIERRE BLANCHE",
+          "a": 408,
+          "o": "SO",
+          "x": "N;NE;E;SE;O;NO",
+          "s": "actif",
+          "w": "",
+          "al": "",
+          "d": "Accès par piste DFCI PRIVÉE, réservés aux ayants droits (pilotes licenciés FFVL, membres du club, école locale...) Accès strictement interdit en véhicule à moteurs privés de juin à septembre. Les sites de vol libre dans les Bouches du Rhône sont particulièrement sensibles de par leur biodiversité dû aux incendies de forêt. L'usage de feux nus est formellement interdit dans ce massif, en toute saison de l'année !"
+        },
+        "inGrid": true,
+        "maxPrecip": 0.3,
+        "maxCape": 800
       },
       {
-        id: 'escalette-goudes',
-        name: "Marseille — L'Escalette / Pointe Piazza",
-        shortName: "L'Escalette / Pointe Piazza",
-        lat: 43.21952,
-        lon: 5.35449,
-        altitude: 190,
-        type: 'Soaring Côtier (Face Île Maïre)',
-        description: 'Site maritime des Goudes / Marseilleveyre face à l’Île Maïre. Soaring dynamique laminaire par secteur Ouest-Sud-Ouest à Nord-Ouest.',
-        minDeg: 220,
-        maxDeg: 320,
-        minSpeed: 10,
-        maxSpeed: 25,
-        maxGust: 30,
-        isCustom: false,
-        links: [
-          { label: 'OpenWindMap (Marseille / Callelongue)', url: 'https://www.openwindmap.org/' },
-          { label: 'Winds-Up Marseille', url: 'https://www.winds-up.com/' },
-          { label: 'Météo-Parapente (Les Goudes)', url: 'https://meteo-parapente.com/#/43.21952,5.35449,13' }
-        ]
+        "id": "escalette-goudes",
+        "name": "Marseille — L'Escalette / Pointe Piazza",
+        "shortName": "Marseille — L'Escalette / Pointe Piazza",
+        "lat": 43.21952,
+        "lon": 5.35449,
+        "altitude": 190,
+        "type": "Soaring Côtier (Face Île Maïre)",
+        "description": "Site maritime des Goudes / Marseilleveyre face à l’Île Maïre. Soaring dynamique laminaire par secteur Ouest-Sud-Ouest à Nord-Ouest.",
+        "minDeg": 220,
+        "maxDeg": 320,
+        "minSpeed": 5,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": false,
+        "links": [
+          {
+            "label": "OpenWindMap (Marseille / Callelongue)",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Winds-Up Marseille",
+            "url": "https://www.winds-up.com/"
+          },
+          {
+            "label": "Météo-Parapente (Les Goudes)",
+            "url": "https://meteo-parapente.com/#/43.21952,5.35449,13"
+          }
+        ],
+        "ffvl": {
+          "id": 1936,
+          "n": "POINTE PIAZZA - ESCALETTE OUEST",
+          "a": 178,
+          "o": "O",
+          "x": "N;NE;E;SE;S;NO",
+          "s": "actif",
+          "w": "Atterrissage trop petit pour débutant",
+          "al": "",
+          "d": "Balise météo : http://pubs.diabox.com/diaboxStaticView.php?id=105"
+        },
+        "inGrid": true,
+        "maxPrecip": 0.3,
+        "maxCape": 800
       },
       {
-        id: 'custom-1796998242750',
-        name: 'Marseille - Escalette NO',
-        shortName: 'Marseille - Escalette NO',
-        lat: 43.22131,
-        lon: 5.3552,
-        altitude: 350,
-        type: 'Décollage Personnalisé',
-        description: 'Décollage Nord-Ouest des Goudes / Escalette. Fenêtre 275°–355°.',
-        minDeg: 275,
-        maxDeg: 355,
-        minSpeed: 8,
-        maxSpeed: 25,
-        maxGust: 30,
-        isCustom: true,
-        links: [
-          { label: 'OpenWindMap', url: 'https://www.openwindmap.org/' },
-          { label: 'Météo-Parapente (Escalette NO)', url: 'https://meteo-parapente.com/#/43.22131,5.3552,13' }
-        ]
+        "id": "custom-1796998242750",
+        "name": "Marseille - Escalette NO",
+        "shortName": "Marseille - Escalette NO",
+        "lat": 43.22131,
+        "lon": 5.3552,
+        "altitude": 350,
+        "type": "Décollage Personnalisé",
+        "description": "Décollage Nord-Ouest des Goudes / Escalette. Fenêtre 275°–355°.",
+        "minDeg": 275,
+        "maxDeg": 355,
+        "minSpeed": 5,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": true,
+        "links": [
+          {
+            "label": "OpenWindMap",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Météo-Parapente (Escalette NO)",
+            "url": "https://meteo-parapente.com/#/43.22131,5.3552,13"
+          }
+        ],
+        "ffvl": {
+          "id": 1938,
+          "n": "POINTE PIAZZA - ESCALETTE NORD",
+          "a": 192,
+          "o": "N;O;NO",
+          "x": "NE;E;SE;S;SO",
+          "s": "actif",
+          "w": "",
+          "al": "",
+          "d": ""
+        },
+        "inGrid": true,
+        "maxPrecip": 0.3,
+        "maxCape": 800
       },
       {
-        id: 'custom-1797014644871',
-        name: 'Sainte Baume',
-        shortName: 'Sainte Baume',
-        lat: 43.32075,
-        lon: 5.74038,
-        altitude: 350,
-        type: 'Décollage Personnalisé',
-        description: 'Site ajouté manuellement sur la carte. Ajustez son secteur dans le panneau d’édition.',
-        minDeg: 303,
-        maxDeg: 23,
-        minSpeed: 0,
-        maxSpeed: 26,
-        maxGust: 28,
-        isCustom: true,
-        links: [
-          { label: 'OpenWindMap', url: 'https://www.openwindmap.org/' },
-          { label: 'Météo-Parapente', url: 'https://meteo-parapente.com/#/43.32075,5.74038,13' }
-        ]
+        "id": "custom-1797014644871",
+        "name": "Sainte Baume",
+        "shortName": "Sainte Baume",
+        "lat": 43.32075,
+        "lon": 5.74038,
+        "altitude": 964,
+        "type": "Décollage Personnalisé",
+        "description": "Site ajouté manuellement sur la carte. Ajustez son secteur dans le panneau d’édition.",
+        "minDeg": 303,
+        "maxDeg": 23,
+        "minSpeed": 0,
+        "maxSpeed": 25,
+        "maxGust": 28,
+        "isCustom": true,
+        "links": [
+          {
+            "label": "OpenWindMap",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Météo-Parapente",
+            "url": "https://meteo-parapente.com/#/43.32075,5.74038,13"
+          }
+        ],
+        "ffvl": {
+          "id": 5217,
+          "n": "SAINTE-BAUME",
+          "a": 969,
+          "o": "NO;N",
+          "x": "",
+          "s": "actif",
+          "w": "",
+          "al": "",
+          "d": "{CREDITS} => données initalement issues de RENEWED_FFVL_DHV le 27/12 car traces atterro ou déco observées ici en 2023, les coordonnées géo, l'altitude, les orientations favorables et le toponyme ont pu être corrigés par la FFVL, des observations et descriptions ont pu être traduites en langue française."
+        },
+        "inGrid": true,
+        "maxPrecip": 0.3,
+        "maxCape": 800
       },
       {
-        id: 'custom-1797030436282',
-        name: 'Mont Rose',
-        shortName: 'Mont Rose',
-        lat: 43.23024,
-        lon: 5.3499,
-        altitude: 0,
-        type: 'Décollage Personnalisé',
-        description: 'Site ajouté manuellement sur la carte. Ajustez son secteur dans le panneau d’édition.',
-        minDeg: 170,
-        maxDeg: 30,
-        minSpeed: 15,
-        maxSpeed: 30,
-        maxGust: 35,
-        isCustom: true,
-        links: [
-          { label: 'OpenWindMap', url: 'https://www.openwindmap.org/' },
-          { label: 'Météo-Parapente', url: 'https://meteo-parapente.com/#/43.23024,5.3499,13' }
-        ]
+        "id": "ffvl-1834",
+        "name": "Garlaban - Sud",
+        "shortName": "Garlaban - Sud",
+        "lat": 43.3308,
+        "lon": 5.5547,
+        "altitude": 580,
+        "altManual": true,
+        "type": "Décollage FFVL",
+        "description": "Site FFVL n° 1834 (Aubagne). Secteur réglé d'après les orientations FFVL ; ajustez-le si besoin.",
+        "minDeg": 67.5,
+        "maxDeg": 202.5,
+        "minSpeed": 0,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": true,
+        "inGrid": true,
+        "ffvl": {
+          "id": 1834,
+          "n": "GARLABAN - SUD",
+          "a": 580,
+          "o": "E;SE;S",
+          "x": "N;NE;SO;O;NO",
+          "s": "actif",
+          "w": "Le terrain d'atterrissage est de type \"alti plano\", il ne se situe pas en bas de plaine mais légèrement plus haut, ce qui nécessite d'être soigneux lors de l'approche. On pose généralement dans l'axe de la piste DFCI qui traverse le terrain, en privilégiant la pose dans le premier tiers de la zone pour éviter d'être trop long ...",
+          "al": "",
+          "d": "Orientation générale : Est à Sud. Dangereux par vents de secteur Nord , NO et NE et par vent de secteur Ouest. Favorable par vents de secteur Est, Est-sud est, Sud-sud est et Sud. En régime de brises et en l'absence de vent météo marqué, le vol est possible en milieu de matinée. Cependant, la brise marine de secteur Sud-ouest rentre assez vite dès la mi-journée, et ce, plus ou moins tôt selon les saisons en raison de la proximité de la mer, rendant le vol turbulent et déconseillé. Les décollages sont assez courts mais ne présentent pas de difficultés particulières. L'atterrissage se fait en règle générale dans l'axe de la piste DFCI sauf par secteur Est où on peut être amené à poser perpendiculairement à celle ci. Un arrêté préfectoral règlemente l'accès aux massifs des Bouches du Rhône pendant la période estivale du 1er juin au 30 septembre. En période orange l'accès est libre, en période rouge il est limité entre 6h00 et 11h00 du matin, et en période noire, toute pénétration est strictement interdite et passible d'une contravention. Renseignements au 0811 20 13 13 ou sur le site http://www.bouches-du-rhone.pref.gouv.fr/index.php Vols possibles lors de la période de chasse sauf les jours de lâchés de gibier (voir calendrier sur panneau d'information site). Le site se situe dans la TMA Marseille Provence 6 (plafond limité à 1370 m d'altitude (4500 pieds)."
+        },
+        "links": [
+          {
+            "label": "OpenWindMap",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Météo-Parapente",
+            "url": "https://meteo-parapente.com/#/43.3308,5.5547,13"
+          }
+        ],
+        "maxPrecip": 0.3,
+        "maxCape": 800
+      },
+      {
+        "id": "ffvl-899",
+        "name": "La Cadiere d'Azur - le Cube - le Defends",
+        "shortName": "La Cadiere d'Azur - le Cube - le Defends",
+        "lat": 43.1971,
+        "lon": 5.7364,
+        "altitude": 211,
+        "altManual": true,
+        "type": "Décollage FFVL",
+        "description": "Site FFVL n° 899 (La Cadiere d'Azur). Secteur réglé d'après les orientations FFVL ; ajustez-le si besoin.",
+        "minDeg": 202.5,
+        "maxDeg": 22.5,
+        "minSpeed": 5,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": true,
+        "inGrid": true,
+        "ffvl": {
+          "id": 899,
+          "n": "LA CADIERE D'AZUR - LE CUBE - LE DEFENDS",
+          "a": 211,
+          "o": "N;SO;O;NO",
+          "x": "NE;E;SE;S",
+          "s": "actif",
+          "w": "bien regarder l'orientation du vent, et éviter les zones sous le vent",
+          "al": "",
+          "d": "Ne pas voler par Sud (sous le vent) on peut voler en NO, mais gare au mistral. Parking au complexe sportif près du décollage. Aucun stationnement de véhicule sur l'atterrissage. Se garer un peu plus loin si nécessaire. Balise météo : https://wr.rapacesdazur.fr/wx.html?e=0&n&p=4&i=11&o=r&l=Cube"
+        },
+        "links": [
+          {
+            "label": "OpenWindMap",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Météo-Parapente",
+            "url": "https://meteo-parapente.com/#/43.1971,5.7364,13"
+          }
+        ],
+        "maxPrecip": 0.3,
+        "maxCape": 800
+      },
+      {
+        "id": "ffvl-14221",
+        "name": "Carcans Nord",
+        "shortName": "Carcans Nord",
+        "lat": 45.0889,
+        "lon": -1.19,
+        "altitude": 10,
+        "altManual": true,
+        "type": "Décollage FFVL",
+        "description": "Site FFVL n° 14221 (Carcans). Secteur réglé d'après les orientations FFVL ; ajustez-le si besoin.",
+        "minDeg": 230,
+        "maxDeg": 340,
+        "minSpeed": 10,
+        "maxSpeed": 25,
+        "maxGust": 30,
+        "isCustom": true,
+        "inGrid": true,
+        "ffvl": {
+          "id": 14221,
+          "n": "CARCANS NORD",
+          "a": 10,
+          "o": "O;NO",
+          "x": "SO",
+          "s": "actif",
+          "w": "Vol interdit au dessus de Carcans Plage et de sa zone de baignade surveillée, du 1er mai au 30 septembre.",
+          "al": "",
+          "d": "Aire de décollage pour les parapentes de +/- 100 m2 et balisée à l’aide de 4 piquets de couleur rouge aux 4 coins. Celle-ci pouvant éventuellement être signalée par la mise en place d’un mât indicateur de vent au niveau du pied de dune, à la limite du haut de plage. Chemin d’accès de +/- 400 ml, situé entre le parking communal du nord de Carcans Plage et l’aire de décollage, à baliser à l’aide de piquets de couleur rouge. Panneau règlementaire FFVL au départ du chemin d’accès."
+        },
+        "links": [
+          {
+            "label": "OpenWindMap",
+            "url": "https://www.openwindmap.org/"
+          },
+          {
+            "label": "Météo-Parapente",
+            "url": "https://meteo-parapente.com/#/45.0889,-1.19,13"
+          }
+        ],
+        "maxPrecip": 0.3,
+        "maxCape": 800
       }
     ];
 
