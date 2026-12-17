@@ -1936,7 +1936,8 @@
           ${mistral ? '<span class="text-rose-300">🌬 mistral en cours</span>' : inSector ? '<span class="text-emerald-300">dans le secteur</span>' : '<span class="text-amber-300">hors secteur</span>'}${gap}
           <span class="text-[11px] text-slate-500">· il y a ${age} min · <span title="Station n°${b.id} : ${String(b.name).replace(/"/g, '')}">${String(b.name).slice(0, 28)}</span> · ${link}</span>${b.km != null && b.km > 5 ? ` <span class="text-amber-300 text-[11px]">⚠ station à ${b.km.toFixed(0)} km du décollage</span>` : ''}</div>`);
       }
-      box.classList.toggle('hidden', !parts.length);
+      parts.push('<div class="text-slate-400">Toutes les balises : <a href="https://www.spotair.mobi?lat=43.27&lng=5.67&zoom=10&layers=wind" target="_blank" rel="noopener noreferrer" class="text-sky-300 hover:text-sky-200 underline">SpotAir ↗</a></div>');
+      box.classList.remove('hidden');
       box.innerHTML = parts.join('');
     }
 
