@@ -8,7 +8,6 @@ import { chromium } from 'playwright-core';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIN_SCORE = 65;      // orange ou vert
 const MAX_DAYS = 7;        // aujourd'hui + 6 jours
-const MIN_MODELS = 5;      // en dessous, on ne fait pas confiance aux notes
 const TOPIC = process.env.NTFY_TOPIC || '';
 const SITE = process.env.SITE_URL || 'https://guillaumemaccario.github.io/parawind/';
 
@@ -37,16 +36,19 @@ page.on('pageerror', (e) => console.log('erreur page:', String(e).slice(0, 200))
 // Open-Meteo limite les rafales (HTTP 429) : on passe par un petit filtre qui espace les requêtes et réessaie.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stats = {};
-const queue = []; let active = 0; const MAX_PARALLEL = 4;
+let deadline = 0; // chaque essai a un temps limite, au-delà on arrête d'insister
+const ATTEMPT_MS = Number(process.env.ATTEMPT_MS || 240000);
+const queue = []; let active = 0; const MAX_PARALLEL = 6;
 const pump = () => { while (active < MAX_PARALLEL && queue.length) { const job = queue.shift(); active++; job().finally(() => { active--; pump(); }); } };
 const limited = (fn) => new Promise((res, rej) => { queue.push(() => fn().then(res, rej)); pump(); });
 async function getWithRetry(url) {
   let r = null;
   for (let i = 0; i < 6; i++) {
+    if (Date.now() > deadline) return r;
     try { r = await fetch(url, { signal: AbortSignal.timeout(25000) }); } catch (e) { r = null; }
     const k = r ? r.status : 'erreur'; stats[k] = (stats[k] || 0) + 1;
     if (r && r.status !== 429 && r.status < 500) return r;
-    await sleep(2000 * (i + 1) + Math.random() * 1000);
+    await sleep(1500 * (i + 1) + Math.random() * 1000);
   }
   return r;
 }
@@ -61,23 +63,28 @@ await page.route(/open-meteo\.com/, async (route) => {
 
 if (process.env.MOCK_JS) await (await import(path.resolve(process.env.MOCK_JS))).default(page);
 
-let ok = false;
-for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
-  await page.goto(base, { waitUntil: 'domcontentloaded' });
+let ok = false, nModels = 0, totalModels = 10;
+for (let attempt = 1; attempt <= 2 && !ok; attempt++) {
+  deadline = Date.now() + ATTEMPT_MS;
   try {
-    await page.waitForFunction(() => state.isLiveData && state.lastUpdated, null, { timeout: 150000 });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => state.isLiveData && state.lastUpdated, null, { timeout: ATTEMPT_MS + 40000 });
     await page.waitForTimeout(3000);
   } catch (e) { console.log(`essai ${attempt} : pas de données`); }
-  const n = await page.evaluate(() => state.modelsOk || 0);
-  console.log(`essai ${attempt} : ${n} modèles à jour · réponses Open-Meteo : ${JSON.stringify(stats)}`);
-  if (n < 8) console.log('  modèles manquants :', JSON.stringify(await page.evaluate(() => (state.modelReport || []).filter((m) => !m.ok).map((m) => `${m.short}${m.fail ? ' (' + m.fail + ' échecs)' : ''}`))));
-  if (n >= 8) ok = true;
-  else if (attempt === 3 && n >= MIN_MODELS) ok = true;
-  else if (attempt < 3) await page.waitForTimeout(20000);
+  try {
+    nModels = await page.evaluate(() => state.modelsOk || 0);
+    totalModels = await page.evaluate(() => (state.modelReport || []).length || 10);
+  } catch (e) { nModels = 0; }
+  console.log(`essai ${attempt} : ${nModels}/${totalModels} modèles à jour · réponses Open-Meteo : ${JSON.stringify(stats)}`);
+  if (nModels < 8) {
+    try { console.log('  modèles manquants :', JSON.stringify(await page.evaluate(() => (state.modelReport || []).filter((m) => !m.ok).map((m) => `${m.short}${m.fail ? ' (' + m.fail + ' échecs)' : ''}`)))); } catch (e) { /* page non chargée */ }
+  }
+  if (nModels >= 8) ok = true;
+  else if (attempt < 2) await page.waitForTimeout(20000);
 }
-if (!ok) { console.log('Trop peu de modèles : pas d\'alerte envoyée.'); await browser.close(); server.close(); process.exit(1); }
 
-const slots = await page.evaluate(({ MAX_DAYS, MIN_SCORE }) => {
+let slots = [];
+try { slots = await page.evaluate(({ MAX_DAYS, MIN_SCORE }) => {
   const out = [];
   const now = new Date();
   const spots = state.spots.filter((s) => s.inGrid !== false);
@@ -97,25 +104,29 @@ const slots = await page.evaluate(({ MAX_DAYS, MIN_SCORE }) => {
     }
   });
   return out;
-}, { MAX_DAYS, MIN_SCORE });
+}, { MAX_DAYS, MIN_SCORE }); } catch (e) { console.log('lecture des notes impossible :', String(e).slice(0, 150)); }
 await browser.close(); server.close();
 
 slots.forEach((s) => { s.tier = s.score >= 85 ? 'vert' : 'orange'; });
 const fresh = slots.sort((a, b) => a.d - b.d || b.score - a.score);
-console.log(`${slots.length} créneaux ≥ ${MIN_SCORE}`);
-if (!fresh.length) { console.log('Aucun créneau volable : pas de notification.'); process.exit(0); }
-
-const lines = fresh.slice(0, 10).map((s) => `${s.tier === 'vert' ? '🟢' : '🟠'} ${s.spot} · ${s.label} ${s.start}h–${s.end}h · ${s.score}/100 · ${s.speed} km/h ${s.dir}${s.d > 2 ? ' (tendance)' : ''}`);
-if (fresh.length > 10) lines.push(`… et ${fresh.length - 10} autres`);
-const hasGreen = fresh.some((s) => s.tier === 'vert');
-const payload = {
-  topic: TOPIC,
-  title: `ParaWind : ${fresh.length} créneau${fresh.length > 1 ? 'x' : ''} volable${fresh.length > 1 ? 's' : ''}`,
-  message: lines.join('\n'),
-  priority: hasGreen ? 4 : 3,
-  tags: [hasGreen ? 'green_circle' : 'orange_circle'],
-  click: SITE
-};
+console.log(`${slots.length} créneaux ≥ ${MIN_SCORE}, ${nModels}/${totalModels} modèles`);
+const info = `${nModels}/${totalModels} modèles chargés`;
+let title, message, priority = 3, tags = [];
+if (fresh.length) {
+  const lines = fresh.slice(0, 10).map((s) => `${s.tier === 'vert' ? '🟢' : '🟠'} ${s.spot} · ${s.label} ${s.start}h–${s.end}h · ${s.score}/100 · ${s.speed} km/h ${s.dir}${s.d > 2 ? ' (tendance)' : ''}`);
+  if (fresh.length > 10) lines.push(`… et ${fresh.length - 10} autres`);
+  lines.push(info);
+  const hasGreen = fresh.some((s) => s.tier === 'vert');
+  title = `ParaWind : ${fresh.length} créneau${fresh.length > 1 ? 'x' : ''} volable${fresh.length > 1 ? 's' : ''}`;
+  message = lines.join('\n'); priority = hasGreen ? 4 : 3; tags = [hasGreen ? 'green_circle' : 'orange_circle'];
+} else if (nModels < 8) {
+  // données incomplètes et rien de trouvé : on prévient, c'est la page qui tranchera
+  title = 'ParaWind : prévisions incomplètes';
+  message = `${info}, aucun créneau trouvé. Ouvre la page pour vérifier.`; tags = ['warning'];
+} else {
+  console.log('Aucun créneau volable : pas de notification.'); process.exit(0);
+}
+const payload = { topic: TOPIC, title, message, priority, tags, click: SITE };
 if (!TOPIC) { console.log('NTFY_TOPIC absent, simulation :\n' + payload.title + '\n' + payload.message); process.exit(0); }
 const r = await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
 console.log('ntfy :', r.status);
