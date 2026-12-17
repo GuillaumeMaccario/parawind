@@ -131,6 +131,12 @@
             <span id="dataSourceBadge" role="button" tabindex="0" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 text-slate-300 text-xs font-mono cursor-pointer">
               Chargement multi-modèles...
             </span>
+            <button type="button" id="refreshBtn" class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-semibold text-xs transition cursor-pointer">
+            <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Actualiser</span>
+          </button>
           </div>
           <h1 class="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-white flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
             <span>ParaWind Provence</span>
@@ -143,14 +149,6 @@
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          <button type="button" id="refreshBtn" class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-semibold text-xs sm:text-sm shadow-lg shadow-sky-500/20 transition cursor-pointer">
-            <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span>Actualiser</span>
-          </button>
-        </div>
       </div>
 
       <div id="addSpotBanner" class="relative z-10 hidden mt-4 pt-4 border-t border-slate-800/90">
@@ -1388,6 +1386,7 @@
       div.addEventListener('click', (ev) => {
         const mode = ev.target.closest('[data-imp]')?.dataset.imp;
         if (!mode) return;
+        try { if (window.__importKey) localStorage.setItem('parawind_import_done', window.__importKey); } catch (e) { /* ignoré */ }
         if (mode === 'merge') {
           incoming.forEach((sp) => {
             const i = state.spots.findIndex((x) => x.id === sp.id);
@@ -1410,6 +1409,10 @@
       const m = /^#spots=(.+)$/.exec(location.hash);
       if (!m) return;
       try {
+        let done = null;
+        try { done = localStorage.getItem('parawind_import_done'); } catch (e) { /* stockage indisponible */ }
+        if (done === m[1]) { history.replaceState(null, '', location.pathname + location.search); return; }
+        window.__importKey = m[1];
         const incoming = await unpackSpots(m[1]);
         history.replaceState(null, '', location.pathname + location.search);
         if (incoming.length) showImportBanner(incoming);
@@ -2924,7 +2927,7 @@
       box.innerHTML = Array.from({ length: 7 }, (_, d) => {
         const dt = timelineDates[d * 24] || new Date();
         const lbl = d === 0 ? "Aujourd'hui" : d === 1 ? 'Demain' : dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
-        const items = grid.map((row, i) => ({ row, i, c: row.cells[d] })).filter((x) => x.c).sort((a, b) => b.c.score - a.c.score);
+        const items = grid.map((row, i) => ({ row, i, c: row.cells[d] })).filter((x) => x.c && x.c.score >= 40).sort((a, b) => b.c.score - a.c.score);
         if (!items.length) return '';
         const chips = items.map(({ row, i, c }) => `
           <button type="button" onclick="jumpToSlot('${row.spot.id}', ${c.idx})" class="w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left ${verdictCellClass(c.score)} ${bestPerDay[d].includes(i) ? 'ring-2 ring-emerald-300' : ''}">
@@ -2937,7 +2940,7 @@
         return `<div class="rounded-xl border border-slate-800 bg-cockpit-950/80 p-2.5 space-y-1.5">
           <div class="flex items-center justify-between text-xs"><b class="text-white capitalize">${lbl}${d > 2 ? ' <span class="text-[9px] text-amber-400/80 font-normal">tendance</span>' : ''}</b><span class="text-[10px] text-slate-500">${sunWindow(state.spots[0], d).label}</span></div>
           ${chips}</div>`;
-      }).join('');
+      }).join('') || '<div class="rounded-xl border border-slate-800 bg-cockpit-950/80 p-3 text-xs text-slate-400">Aucun créneau volable ou à surveiller sur 7 jours.</div>';
     }
 
     function renderVerdictMatrix() {
