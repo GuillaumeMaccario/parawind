@@ -128,7 +128,7 @@
       <div class="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pt-32 sm:pt-36 xl:pt-0 xl:pr-[270px]">
         <div class="space-y-1.5">
           <div class="flex items-center flex-wrap gap-2.5">
-            <span id="dataSourceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 text-slate-300 text-xs font-mono">
+            <span id="dataSourceBadge" role="button" tabindex="0" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 text-slate-300 text-xs font-mono cursor-pointer">
               Chargement multi-modèles...
             </span>
           </div>
@@ -1798,10 +1798,11 @@
 
       const url = `${model.endpoint}?${params.toString()}`;
       const res = await fetch(url);
-      if (!res.ok) throw new Error(`${model.short} HTTP ${res.status}`);
+      if (!res.ok) { const e = new Error(`${model.short} HTTP ${res.status}`); e.zone = (res.status === 400); throw e; }
       const data = await res.json();
       const h = data.hourly;
       if (!h || !Array.isArray(h.time)) throw new Error(`${model.short} données vides`);
+      if (!(h.wind_speed_10m || []).some((v) => v != null)) { const e = new Error(`${model.short} hors zone`); e.zone = true; throw e; }
 
       const out = new Array(TOTAL_HOURS).fill(null);
       for (let idx = 0; idx < h.time.length && idx < TOTAL_HOURS; idx++) {
@@ -1950,6 +1951,34 @@
       } catch (e) { /* données avancées absentes : le vent reste utilisable */ }
     }
 
+    function toggleModelPanel() {
+      const old = document.getElementById('modelPanel');
+      if (old) { old.remove(); return; }
+      const badge = document.getElementById('dataSourceBadge');
+      const rep = state.modelReport || [];
+      if (!badge || !rep.length) return;
+      const rows = rep.map((r) => {
+        const icon = r.ok ? '<span class="text-emerald-400">✔</span>' : '<span class="text-rose-400">✖</span>';
+        let note = '';
+        if (!r.ok) note = r.fail ? 'indisponible (réessaie plus tard)' : 'pas de données';
+        else if (r.zone.length) note = 'hors zone : ' + r.zone.map(ffvlEsc).join(', ');
+        return `<div class="flex items-baseline gap-2 py-0.5">${icon}<span class="text-slate-100">${ffvlEsc(r.short)}</span>${note ? `<span class="text-[11px] text-amber-300">${note}</span>` : ''}</div>`;
+      }).join('');
+      const p = document.createElement('div');
+      p.id = 'modelPanel';
+      p.className = 'fixed z-[2000] rounded-xl border border-slate-600 bg-cockpit-900 shadow-2xl p-3 text-xs font-mono max-w-[92vw]';
+      const b = badge.getBoundingClientRect();
+      p.style.top = (b.bottom + 6) + 'px';
+      p.style.left = Math.max(8, Math.min(b.left, window.innerWidth - 300)) + 'px';
+      p.innerHTML = `<div class="font-bold text-slate-200 mb-1">Modèles météo</div>${rows}`;
+      document.body.appendChild(p);
+      setTimeout(() => document.addEventListener('click', function close(ev) {
+        if (p.contains(ev.target)) return;
+        p.remove(); document.removeEventListener('click', close);
+      }), 0);
+    }
+    document.getElementById('dataSourceBadge')?.addEventListener('click', toggleModelPanel);
+
     async function refreshAllForecasts(showFeedback = false) {
       const icon = document.getElementById('refreshIcon');
       if (icon) icon.classList.add('animate-spin');
@@ -1957,6 +1986,8 @@
       const newForecastBySpot = {};
       let anyLive = false;
       const okByModel = {};
+      const zoneByModel = {};   // spots que le modèle ne couvre pas
+      const failByModel = {};   // vraies pannes (réseau, limite…)
 
       await Promise.all(
         state.spots.map(async (spot) => {
@@ -1974,6 +2005,8 @@
                 anyLive = true;
                 okByModel[model.key] = (okByModel[model.key] || 0) + 1;
               } catch (err) {
+                if (err && err.zone) (zoneByModel[model.key] = zoneByModel[model.key] || []).push(spot.shortName || spot.name);
+                else failByModel[model.key] = (failByModel[model.key] || 0) + 1;
                 newForecastBySpot[spot.id][model.key] = null; // indisponible : on n'invente rien
               }
             })
@@ -1987,14 +2020,20 @@
       const badge = document.getElementById('dataSourceBadge');
       const timeStr = state.lastUpdated.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       const CORE_MODELS = WEATHER_MODELS.filter((m) => !m.altOnly);
-      const okModels = CORE_MODELS.filter((m) => okByModel[m.key] === state.spots.length);
-      const missing = CORE_MODELS.filter((m) => okByModel[m.key] !== state.spots.length).map((m) => m.short);
+      const isOk = (m) => !failByModel[m.key] && (okByModel[m.key] || 0) >= 1;
+      const okModels = CORE_MODELS.filter(isOk);
+      const missing = CORE_MODELS.filter((m) => !isOk(m)).map((m) => m.short);
+      state.modelReport = CORE_MODELS.map((m) => ({
+        short: m.short, label: m.label, ok: isOk(m),
+        zone: zoneByModel[m.key] || [],
+        fail: failByModel[m.key] || 0
+      }));
       state.modelsOk = okModels.length;
       if (badge) {
         badge.textContent = anyLive
           ? `Open-Meteo • ${okModels.length}/${CORE_MODELS.length} modèles à jour • Maj ${timeStr}`
           : `Hors ligne • aucune donnée • Maj ${timeStr}`;
-        badge.title = missing.length ? 'Indisponible ou incomplet : ' + missing.join(', ') : 'Tous les modèles ont répondu';
+        badge.title = 'Cliquer pour voir le détail des modèles';
       }
 
       if (icon) icon.classList.remove('animate-spin');
