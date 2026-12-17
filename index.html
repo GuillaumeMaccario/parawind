@@ -1745,8 +1745,8 @@
       if (lowTop) {
         const lv = lowTop.v >= 40 ? 'trop fort' : lowTop.v >= 30 ? 'fort' : lowTop.v >= 25 ? 'moyen' : 'calme';
         // altitude où chaque niveau commence (du plus bas au plus haut)
-        const steps = [['moyen', 25], ['fort', 30], ['trop fort', 40]]
-          .map(([level, t]) => { const f = lowSamples.find((x) => x.v >= t); return f ? { level, v: f.v, alt: f.alt } : null; })
+        const steps = [['moyen', 25, 30], ['fort', 30, 40], ['trop fort', 40, 1e9]]
+          .map(([level, t, tMax]) => { const f = lowSamples.find((x) => x.v >= t && x.v < tMax); return f ? { level, v: f.v, alt: f.alt } : null; })
           .filter(Boolean);
         altInfo = { level: lv, v: lowTop.v, alt: lowTop.alt, steps, top: sAlt + 900 };
       }
