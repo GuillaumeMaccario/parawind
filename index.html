@@ -1723,12 +1723,15 @@
         return null;
       };
       let lowTop = aloftLevels.filter((x) => x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
+      const lowSamples = aloftLevels.filter((x) => x.low).map((x) => ({ v: x.v, alt: x.alt }));
       if (profile.length >= 2) {
         for (let h = Math.ceil(sAlt / 100) * 100 + 100; h <= sAlt + 900; h += 100) {
           const v = interpAt(h);
+          if (v != null) lowSamples.push({ v, alt: h });
           if (v != null && (!lowTop || v > lowTop.v)) lowTop = { v, alt: h, low: true };
         }
       }
+      lowSamples.sort((p, q) => p.alt - q.alt);
       const highTop = aloftLevels.filter((x) => !x.low).reduce((a, x) => (!a || x.v > a.v ? x : a), null);
       if (lowTop && lowTop.v >= 30) {
         const strong = lowTop.v >= 40;
@@ -1742,7 +1745,11 @@
       let altInfo = null;
       if (lowTop) {
         const lv = lowTop.v >= 40 ? 'trop fort' : lowTop.v >= 30 ? 'fort' : lowTop.v >= 25 ? 'moyen' : 'calme';
-        altInfo = { level: lv, v: lowTop.v, alt: lowTop.alt };
+        // altitude où chaque niveau commence (du plus bas au plus haut)
+        const steps = [['moyen', 25], ['fort', 30], ['trop fort', 40]]
+          .map(([level, t]) => { const f = lowSamples.find((x) => x.v >= t); return f ? { level, v: f.v, alt: f.alt } : null; })
+          .filter(Boolean);
+        altInfo = { level: lv, v: lowTop.v, alt: lowTop.alt, steps, top: sAlt + 900 };
       }
       if (flags.length) {
         if (finalScore <= 35) { status = 'bad'; label = `${flags[0].icon} ${flags[0].short}`; }
@@ -2434,11 +2441,13 @@
         const ai = cons.altInfo;
         if (!ai) { altEl.className = 'hidden'; }
         else {
+          const stepTxt = (st) => `${st.level} dès ${Math.round(st.alt / 10) * 10} m (${formatSpeed(st.v, 0)})`;
+          const list = (ai.steps || []).map(stepTxt).join(' · ');
           const th = {
-            'calme': ['text-emerald-300', 'bg-emerald-400', 'Calme'],
-            'moyen': ['text-amber-200', 'bg-yellow-300', `Moyen (${formatSpeed(ai.v, 0)} vers ${ai.alt} m)`],
-            'fort': ['text-orange-300', 'bg-orange-400', `Fort (${formatSpeed(ai.v, 0)} vers ${ai.alt} m), à surveiller, turbulences probables`],
-            'trop fort': ['text-rose-300', 'bg-rose-500', `Trop fort (${formatSpeed(ai.v, 0)} vers ${ai.alt} m), on ne vole pas`]
+            'calme': ['text-emerald-300', 'bg-emerald-400', `Calme jusqu'à ${Math.round(ai.top / 10) * 10} m`],
+            'moyen': ['text-amber-200', 'bg-yellow-300', list],
+            'fort': ['text-orange-300', 'bg-orange-400', `${list}, à surveiller, turbulences probables`],
+            'trop fort': ['text-rose-300', 'bg-rose-500', `${list}, on ne vole pas`]
           }[ai.level];
           altEl.className = `mt-2 pt-2 border-t border-white/10 flex items-start gap-2 text-xs font-semibold ${th[0]}`;
           altEl.innerHTML = `<span class="mt-1 w-2 h-2 rounded-full shrink-0 ${th[1]}"></span><span>Vent d'altitude : ${th[2]}</span>`;
