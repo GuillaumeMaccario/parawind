@@ -34,17 +34,43 @@ const browser = await chromium.launch(process.env.CHROME_PATH
 const ctx = await browser.newContext({ timezoneId: 'Europe/Paris', locale: 'fr-FR', viewport: { width: 1280, height: 900 } });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('erreur page:', String(e).slice(0, 200)));
+// Open-Meteo limite les rafales (HTTP 429) : on passe par un petit filtre qui espace les requêtes et réessaie.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const stats = {};
+const queue = []; let active = 0; const MAX_PARALLEL = 4;
+const pump = () => { while (active < MAX_PARALLEL && queue.length) { const job = queue.shift(); active++; job().finally(() => { active--; pump(); }); } };
+const limited = (fn) => new Promise((res, rej) => { queue.push(() => fn().then(res, rej)); pump(); });
+async function getWithRetry(url) {
+  let r = null;
+  for (let i = 0; i < 6; i++) {
+    try { r = await fetch(url, { signal: AbortSignal.timeout(25000) }); } catch (e) { r = null; }
+    const k = r ? r.status : 'erreur'; stats[k] = (stats[k] || 0) + 1;
+    if (r && r.status !== 429 && r.status < 500) return r;
+    await sleep(2000 * (i + 1) + Math.random() * 1000);
+  }
+  return r;
+}
+await page.route(/open-meteo\.com/, async (route) => {
+  let url = route.request().url();
+  if (process.env.METEO_ORIGIN) url = url.replace(/^https?:\/\/[^/]+/, process.env.METEO_ORIGIN);
+  const r = await limited(() => getWithRetry(url));
+  if (!r) return route.abort();
+  const body = Buffer.from(await r.arrayBuffer());
+  return route.fulfill({ status: r.status, body, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+});
+
 if (process.env.MOCK_JS) await (await import(path.resolve(process.env.MOCK_JS))).default(page);
 
 let ok = false;
 for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   try {
-    await page.waitForFunction(() => state.isLiveData && state.lastUpdated, null, { timeout: 90000 });
+    await page.waitForFunction(() => state.isLiveData && state.lastUpdated, null, { timeout: 150000 });
     await page.waitForTimeout(3000);
   } catch (e) { console.log(`essai ${attempt} : pas de données`); }
   const n = await page.evaluate(() => state.modelsOk || 0);
-  console.log(`essai ${attempt} : ${n} modèles à jour`);
+  console.log(`essai ${attempt} : ${n} modèles à jour · réponses Open-Meteo : ${JSON.stringify(stats)}`);
+  if (n < 8) console.log('  modèles manquants :', JSON.stringify(await page.evaluate(() => (state.modelReport || []).filter((m) => !m.ok).map((m) => `${m.short}${m.fail ? ' (' + m.fail + ' échecs)' : ''}`))));
   if (n >= 8) ok = true;
   else if (attempt === 3 && n >= MIN_MODELS) ok = true;
   else if (attempt < 3) await page.waitForTimeout(20000);
