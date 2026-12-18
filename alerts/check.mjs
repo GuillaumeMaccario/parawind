@@ -11,11 +11,17 @@ const MAX_DAYS = 7;        // aujourd'hui + 6 jours
 const TOPIC = process.env.NTFY_TOPIC || '';
 const SITE = process.env.SITE_URL || 'https://guillaumemaccario.github.io/parawind/';
 
-// Heure de Paris : le cron GitHub est en UTC (heure d'été/hiver), donc on ne tourne que dans la bonne fenêtre.
-const parisNow = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
-const pm = Number(parisNow.find((x) => x.type === 'hour').value) * 60 + Number(parisNow.find((x) => x.type === 'minute').value);
-const inWindow = (pm >= 8 * 60 && pm < 9 * 60) || (pm >= 19 * 60 + 30 && pm < 20 * 60 + 30);
-if (!process.env.FORCE && !inWindow) { console.log(`Il est ${Math.floor(pm / 60)}h${String(pm % 60).padStart(2, '0')} à Paris : hors fenêtre 8h30 / 20h, rien à faire.`); process.exit(0); }
+// Le cron GitHub est en UTC et arrive souvent en retard : on ne se fie pas à l'heure d'arrivée.
+// Chaque horaire est programmé deux fois (heure d'hiver / d'été) ; on garde celui qui correspond à la saison à Paris.
+// Hiver (UTC+1) : 8h20 et 19h30 → 7:20 et 18:30 UTC. Été (UTC+2) : 6:20 et 17:30 UTC.
+const nowDate = new Date(process.env.NOW_OVERRIDE || Date.now());
+const offsetPart = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' }).formatToParts(nowDate).find((x) => x.type === 'timeZoneName').value; // « GMT+1 » ou « GMT+2 »
+const parisOffset = Number(offsetPart.replace('GMT', '')) || 1;
+const SCHEDULES = parisOffset === 1 ? ['20 7 * * *', '30 18 * * *'] : ['20 6 * * *', '30 17 * * *'];
+if (!process.env.FORCE && process.env.SCHEDULE && !SCHEDULES.includes(process.env.SCHEDULE)) {
+  console.log(`Lancement « ${process.env.SCHEDULE} » : pas le bon pour la saison (Paris UTC+${parisOffset}), rien à faire.`);
+  process.exit(0);
+}
 
 const MIME = { '.html': 'text/html', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => {

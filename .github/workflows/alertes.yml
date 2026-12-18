@@ -2,10 +2,13 @@ name: Alertes ParaWind
 
 on:
   schedule:
-    # Résumé vers 8h30 et 20h (heure de Paris). Le cron est en UTC : chaque horaire est lancé
-    # deux fois (heure d'été / heure d'hiver), le script ne garde que celui qui tombe dans la bonne fenêtre.
-    - cron: '20 6,7 * * *'
-    - cron: '50 17,18 * * *'
+    # Résumé vers 8h30 et 20h (heure de Paris). Le cron est en UTC : chaque horaire est programmé deux fois
+    # (heure d'été / d'hiver) et le script ne garde que celui qui correspond à la saison.
+    # Les lancements GitHub ont souvent 10 à 40 min de retard : le soir démarre donc vers 19h30.
+    - cron: '20 6 * * *'
+    - cron: '20 7 * * *'
+    - cron: '30 17 * * *'
+    - cron: '30 18 * * *'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +33,7 @@ jobs:
         working-directory: alerts
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          SCHEDULE: ${{ github.event.schedule }}
           # lancement manuel = on envoie tout de suite, sans attendre la fenêtre horaire
           FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: node check.mjs
