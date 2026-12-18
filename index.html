@@ -93,23 +93,53 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
     }
     .custom-range {
+      --thumb: 18px;
+      --bar: 7px;
       -webkit-appearance: none;
       appearance: none;
-      height: 7px;
+      height: var(--bar);
+      width: 100%;
+      background: transparent;
       border-radius: 999px;
-      background: #1e2d4a;
       outline: none;
+      margin: 0;
+    }
+    .custom-range::-webkit-slider-runnable-track {
+      height: var(--bar);
+      border-radius: 999px;
+      background: var(--track, #1e2d4a);
     }
     .custom-range::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 18px;
-      height: 18px;
+      width: var(--thumb);
+      height: var(--thumb);
+      margin-top: calc((var(--bar) - var(--thumb)) / 2);
       border-radius: 50%;
       background: #38bdf8;
       border: 2px solid #070b14;
       cursor: pointer;
       box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+    }
+    .custom-range::-moz-range-track {
+      height: var(--bar);
+      border-radius: 999px;
+      background: var(--track, #1e2d4a);
+    }
+    .custom-range::-moz-range-thumb {
+      width: var(--thumb);
+      height: var(--thumb);
+      box-sizing: border-box;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #070b14;
+      cursor: pointer;
+    }
+    /* Écran tactile : rond plus gros et zone de toucher plus haute, pour l'attraper facilement au doigt */
+    @media (pointer: coarse) {
+      .custom-range { --thumb: 34px; --bar: 10px; height: 46px; margin-bottom: -12px; }
+      #sliderTicks { padding-left: 9px; padding-right: 9px; }
+      .custom-range::-webkit-slider-thumb { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.25); }
     }
   </style>
 </head>
@@ -2454,9 +2484,9 @@
         } catch (e) { /* pas encore de données */ }
         return slotColor(sc);
       });
-      const edge = (k) => `calc(9px + (100% - 18px) * ${k + 0.5} / 15)`;   // limite entre l'heure k et k+1 (rond de 18 px)
+      const edge = (k) => `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${k + 0.5} / 15)`;   // limite entre l'heure k et k+1
       const stops = cols.map((c, i) => `${c} ${i === 0 ? '0' : edge(i - 1)}, ${c} ${i === 15 ? '100%' : edge(i)}`);
-      slider.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
+      slider.style.setProperty('--track', `linear-gradient(to right, ${stops.join(', ')})`);
     }
 
     function selectDay(dayIdx) {
