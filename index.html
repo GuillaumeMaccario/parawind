@@ -1576,7 +1576,7 @@
     // Phrase qui explique le verdict : pourquoi le score est haut ou bas
     function explainVerdict(spot, c, hourIdx) {
       if (!c || c.status === 'unknown') return (c && c.reason) || '';
-      const word = c.score >= 85 ? 'très favorable' : c.score >= 65 ? 'volable' : c.score >= 40 ? 'limite' : 'non volable';
+      const word = c.score >= 75 ? 'très favorable' : c.score >= 55 ? 'limite' : 'non volable';
       const inDir = isAngleInSector(c.avgDir, spot.minDeg, spot.maxDeg);
       const diff = Math.round(angularDistanceToSector(c.avgDir, spot.minDeg, spot.maxDeg));
       const issues = [];
@@ -2272,7 +2272,7 @@
           bad: '#f43f5e',
           unknown: '#64748b'
         };
-        const bg = colorMap[cons.status] || '#64748b';
+        const bg = colorMap[scoreTheme(cons)] || '#64748b';
         const blowFromDeg = normalizeAngle(cons.avgDir);
         const arrowDeg = normalizeAngle(blowFromDeg + 180);
 
@@ -2386,9 +2386,15 @@
       const currentDay = Math.floor(state.hourIndex / 24);
       const dt = timelineDates[state.hourIndex] || new Date();
 
+      const bandSpot = state.spots.find((s) => s.id === state.selectedSpotId) || state.spots[0];
       let tabsHtml = '';
       for (let d = 0; d < 7; d++) {
         const dayDate = timelineDates[d * 24] || new Date(Date.now() + d * 86400000);
+        let dayDot = '';
+        try {
+          const dv = bandSpot ? computeDayVerdict(bandSpot, d) : null;
+          if (dv) dayDot = ` <span class="inline-block w-2 h-2 rounded-full align-middle" style="background:${slotColor(dv.score)};box-shadow:0 0 0 1px rgba(2,6,23,.55)" title="Meilleur créneau : ${dv.score}/100"></span>`;
+        } catch (e) { /* pas encore de données */ }
         const active = d === currentDay;
         const label = d === 0 ? 'Auj.' : d === 1 ? 'Dem.' : dayDate.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
         tabsHtml += `
@@ -2396,7 +2402,7 @@
             active
               ? 'bg-sky-500 text-slate-950 border-sky-400 shadow'
               : 'bg-cockpit-950 text-slate-300 border-slate-800 hover:bg-cockpit-850'
-          }">${label} <span class="font-mono opacity-70">${dayDate.getDate()}</span></button>`;
+          }">${label} <span class="font-mono opacity-70">${dayDate.getDate()}</span>${dayDot}</button>`;
       }
       dayTabs.innerHTML = tabsHtml;
 
@@ -2405,6 +2411,7 @@
       slider.max = String(currentDay * 24 + 21);
       slider.value = String(Math.max(currentDay * 24 + 6, Math.min(currentDay * 24 + 21, state.hourIndex)));
       if (hourLabel) hourLabel.textContent = `${String(dt.getHours()).padStart(2, '0')}:00`;
+      renderSlotBand();
       if (ticks) {
         const selH = state.hourIndex % 24;
         ticks.innerHTML = Array.from({ length: 16 }, (_, i) => i + 6).map((h) => {
@@ -2412,6 +2419,44 @@
           return `<span class="flex flex-col items-center w-4 ${h === selH ? 'text-sky-300 font-bold' : major ? 'text-slate-400' : 'text-slate-600'}"><i class="block w-px ${major ? 'h-2 bg-slate-500' : 'h-1.5 bg-slate-700'} ${h === selH ? '!bg-sky-400' : ''}"></i>${h}</span>`;
         }).join('');
       }
+    }
+
+    // Couleur d'une note : vert ≥ 75, orange 55–74 (limite), rouge < 55 (gris si pas de donnée)
+    function slotColor(score) {
+      if (score == null) return '#334155';
+      if (score >= 75) return '#10b981';
+      if (score >= 55) return '#f59e0b';
+      return '#f43f5e';
+    }
+    // Thème (couleur) et texte d'un consensus, selon la note : vert ≥ 75, orange 55–74, rouge < 55.
+    // Quand le verdict vient d'une alerte météo (pluie, orage, vent fort…), on garde son texte.
+    function scoreTheme(cons) {
+      if (!cons || cons.status === 'unknown') return 'unknown';
+      return cons.score >= 75 ? 'good' : cons.score >= 55 ? 'marginal' : 'bad';
+    }
+    function scoreLabel(cons) {
+      if (!cons || cons.status === 'unknown') return (cons && cons.label) || '';
+      if ((cons.flags || []).some((f) => cons.label && cons.label.startsWith(f.icon))) return cons.label;
+      return cons.score >= 75 ? 'Créneau favorable' : cons.score >= 55 ? 'Conditions limites' : 'Non favorable';
+    }
+
+    // Colore la ligne du curseur d'heures : une couleur par heure (6h → 21h), alignée sur la position du rond
+    function renderSlotBand() {
+      const slider = document.getElementById('hourSlider');
+      if (!slider) return;
+      const spot = state.spots.find((s) => s.id === state.selectedSpotId) || state.spots[0];
+      const day = Math.floor(state.hourIndex / 24);
+      const cols = Array.from({ length: 16 }, (_, i) => {
+        let sc = null;
+        try {
+          const c = spot ? getConsensusForSpotHour(spot.id, day * 24 + 6 + i) : null;
+          if (c && c.status !== 'unknown') sc = Math.round(c.score);
+        } catch (e) { /* pas encore de données */ }
+        return slotColor(sc);
+      });
+      const edge = (k) => `calc(9px + (100% - 18px) * ${k + 0.5} / 15)`;   // limite entre l'heure k et k+1 (rond de 18 px)
+      const stops = cols.map((c, i) => `${c} ${i === 0 ? '0' : edge(i - 1)}, ${c} ${i === 15 ? '100%' : edge(i)}`);
+      slider.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
     }
 
     function selectDay(dayIdx) {
@@ -2450,9 +2495,11 @@
         unknown: 'bg-slate-400'
       };
 
-      banner.className = `rounded-xl p-3.5 border transition-colors ${bannerTheme[cons.status] || bannerTheme.unknown}`;
-      dot.className = `w-3 h-3 rounded-full ${dotTheme[cons.status] || dotTheme.unknown}`;
-      verdict.textContent = cons.label;
+      // couleur selon la note (mêmes seuils que la timeline : vert ≥ 75, orange 55–74, rouge < 55)
+      const themeKey = scoreTheme(cons);
+      banner.className = `rounded-xl p-3.5 border transition-colors ${bannerTheme[themeKey]}`;
+      dot.className = `w-3 h-3 rounded-full ${dotTheme[themeKey]}`;
+      verdict.textContent = scoreLabel(cons);
       score.textContent = `${cons.score}/100`;
       reason.textContent = explainVerdict(spot, cons, state.hourIndex);
       reason.style.whiteSpace = 'pre-line';
@@ -2768,7 +2815,7 @@
       const cons = getConsensusForSpotHour(spot.id, state.hourIndex);
       const consRow = cons.status === 'unknown'
         ? ''
-        : rowHtml('Moyenne pondérée', null, cons.avgSpeed, cons.avgDir, cons.avgGust, cons.status, cons.label, true);
+        : rowHtml('Moyenne pondérée', null, cons.avgSpeed, cons.avgDir, cons.avgGust, scoreTheme(cons), scoreLabel(cons), true);
 
       const rows = WEATHER_MODELS.filter((m) => !m.altOnly).map((m) => {
         const pt = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex];
@@ -2874,9 +2921,8 @@
     }
 
     function verdictCellClass(sc) {
-      if (sc >= 85) return 'bg-emerald-500/30 text-emerald-100 border-emerald-400/50';
-      if (sc >= 65) return 'bg-amber-500/25 text-amber-100 border-amber-400/40';
-      if (sc >= 40) return 'bg-orange-500/15 text-orange-200 border-orange-500/25';
+      if (sc >= 75) return 'bg-emerald-500/30 text-emerald-100 border-emerald-400/50';
+      if (sc >= 55) return 'bg-amber-500/25 text-amber-100 border-amber-400/40';
       return 'bg-slate-900/60 text-slate-500 border-slate-800';
     }
 
@@ -2946,13 +2992,13 @@
       box.innerHTML = Array.from({ length: 7 }, (_, d) => {
         const dt = timelineDates[d * 24] || new Date();
         const lbl = d === 0 ? "Aujourd'hui" : d === 1 ? 'Demain' : dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
-        const items = grid.map((row, i) => ({ row, i, c: row.cells[d] })).filter((x) => x.c && x.c.score >= 40).sort((a, b) => b.c.score - a.c.score);
+        const items = grid.map((row, i) => ({ row, i, c: row.cells[d] })).filter((x) => x.c && x.c.score >= 55).sort((a, b) => b.c.score - a.c.score);
         if (!items.length) return '';
         const chips = items.map(({ row, i, c }) => `
           <button type="button" onclick="jumpToSlot('${row.spot.id}', ${c.idx})" class="w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left ${verdictCellClass(c.score)} ${bestPerDay[d].includes(i) ? 'ring-2 ring-emerald-300' : ''}">
             <span class="text-xs font-bold truncate">${bestPerDay[d].includes(i) ? '★ ' : ''}${row.spot.shortName || row.spot.name}</span>
             <span class="text-[11px] font-mono shrink-0 text-right">
-              <b class="text-sm">${c.score}</b>${c.score >= 40 ? ` · ${c.start}–${c.end}h · ${formatSpeedNumber(c.speed, 0)} ${degToCardinal(c.dir)}` : ' · non volable'}${c.thermal >= 65 ? ' 🔥' : ''}${c.flags.map((x) => ' ' + x.icon).join('')}
+              <b class="text-sm">${c.score}</b>${c.score >= 55 ? ` · ${c.start}–${c.end}h · ${formatSpeedNumber(c.speed, 0)} ${degToCardinal(c.dir)}` : ' · non volable'}${c.thermal >= 65 ? ' 🔥' : ''}${c.flags.map((x) => ' ' + x.icon).join('')}
               <span class="block text-[9px] opacity-80 ${verdictConf(c).cls}">${verdictConf(c).txt} ${c.good}/${c.n}</span>
             </span>
           </button>`).join('');
@@ -2997,7 +3043,7 @@
           return `<td class="p-1"><button type="button" onclick="jumpToSlot('${row.spot.id}', ${c.idx})" title="${c.reason.replace(/"/g, '')}"
             class="w-full rounded-lg border px-1 py-1.5 leading-tight transition hover:brightness-125 cursor-pointer ${verdictCellClass(c.score)} ${star ? 'ring-2 ring-emerald-300' : ''}">
             <div class="text-sm font-extrabold font-mono">${star ? '★ ' : ''}${c.score}</div>
-            ${c.score >= 40 ? `<div class="text-[10px] font-mono">${c.start}–${c.end}h</div>
+            ${c.score >= 55 ? `<div class="text-[10px] font-mono">${c.start}–${c.end}h</div>
             <div class="text-[10px] font-mono opacity-80">${formatSpeedNumber(c.speed, 0)}${state.unit === 'kmh' ? '' : ' ' + state.unit} ${degToCardinal(c.dir)}</div>
             <div class="text-[9px] ${verdictConf(c).cls}">${verdictConf(c).txt} ${c.good}/${c.n}${c.thermal >= 65 ? ' 🔥' : ''}${c.flags.map((x) => ' ' + x.icon).join('')}</div>` : '<div class="text-[10px]">Non volable</div>'}
           </button></td>`;
