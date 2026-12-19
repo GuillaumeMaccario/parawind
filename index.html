@@ -135,6 +135,10 @@
       border: 2px solid #070b14;
       cursor: pointer;
     }
+    /* Fiche du spot repliée : on ne garde que le nom et le cadre du verdict */
+    #spotCard.sheet-collapsed #spotTypeBadge, #spotCard.sheet-collapsed #detailSpotDesc, #spotCard.sheet-collapsed #detailAltBox,
+    #spotCard.sheet-collapsed #detailTiles, #spotCard.sheet-collapsed #detailLinksBox { display: none; }
+    #spotCard.sheet-collapsed #spotSheetChevron { transform: rotate(-90deg); }
     /* Écran tactile : rond plus gros et zone de toucher plus haute, pour l'attraper facilement au doigt */
     @media (pointer: coarse) {
       .custom-range { --thumb: 34px; --bar: 10px; height: 46px; margin-bottom: -12px; }
@@ -351,16 +355,21 @@
       </div>
 
       <div class="xl:col-span-5 space-y-4">
-        <div class="bg-cockpit-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+        <div id="spotCard" class="bg-cockpit-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
           <div class="flex items-start justify-between gap-3">
             <div>
               <span id="spotTypeBadge" class="inline-block px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 mb-1.5">
                 Site Parapente
               </span>
-              <h3 id="detailSpotName" class="text-lg sm:text-xl font-bold text-white">—</h3>
+              <div class="flex items-center gap-2">
+                <h3 id="detailSpotName" class="text-lg sm:text-xl font-bold text-white">—</h3>
+                <button type="button" id="spotSheetToggle" onclick="toggleSpotSheet()" aria-expanded="true" title="Replier / déplier la fiche du spot" class="shrink-0 w-7 h-7 inline-flex items-center justify-center rounded-lg bg-cockpit-850 hover:bg-cockpit-800 border border-slate-700 text-slate-300 hover:text-white cursor-pointer">
+                  <svg id="spotSheetChevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                </button>
+              </div>
               <p id="detailSpotDesc" class="text-xs sm:text-sm text-slate-400 mt-1 leading-relaxed"></p>
             </div>
-            <div class="text-right shrink-0 bg-cockpit-950 border border-slate-800 rounded-xl px-3 py-2">
+            <div id="detailAltBox" class="text-right shrink-0 bg-cockpit-950 border border-slate-800 rounded-xl px-3 py-2">
               <div class="text-[10px] uppercase text-slate-400 font-semibold">Altitude</div>
               <div id="detailSpotAlt" class="text-sm font-mono font-bold text-sky-300">— m</div>
             </div>
@@ -377,7 +386,7 @@
             <p id="consensusReason" class="text-xs mt-1.5 opacity-90 leading-relaxed"></p>
           </div>
 
-          <div class="grid grid-cols-3 gap-2.5">
+          <div id="detailTiles" class="grid grid-cols-3 gap-2.5">
             <div class="bg-cockpit-950/90 border border-slate-800/90 rounded-xl p-3">
               <div class="text-[11px] text-slate-400">Fenêtre direction</div>
               <div id="detailSectorRange" class="text-sm font-mono font-bold text-emerald-300 mt-0.5">—</div>
@@ -395,7 +404,7 @@
             </div>
           </div>
 
-          <div class="pt-1">
+          <div id="detailLinksBox" class="pt-1">
             <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-400 mb-2">Liens externes du spot</div>
             <div id="detailExternalLinks" class="flex flex-wrap gap-2"></div>
           </div>
@@ -537,6 +546,25 @@
           <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
           <span>Envoyer mes spots vers un autre appareil</span>
         </button>
+
+        <!-- COMPARATIF MULTI-MODÈLES À L'HEURE SÉLECTIONNÉE (compact) -->
+        <div class="bg-cockpit-900 border border-slate-800 rounded-2xl p-3 shadow-xl">
+          <div class="flex items-start justify-between gap-2 mb-1.5">
+            <div class="min-w-0">
+              <h3 class="text-xs sm:text-sm font-bold text-white leading-tight">Comparatif Multi-Modèles à l'Heure Sélectionnée</h3>
+              <p id="modelComparisonSubtitle" class="text-[10px] sm:text-[11px] text-slate-400 leading-tight">
+                Confrontation directe des modèles numériques sur le décollage actif.
+              </p>
+            </div>
+            <div class="flex flex-col items-start gap-0.5 text-[9px] sm:text-[10px] text-slate-400 shrink-0 leading-tight">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Favorable</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Limite</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Défavorable</span>
+            </div>
+          </div>
+          <div id="modelsComparisonGrid"></div>
+        </div>
+
         <details id="ffvlCard" class="hidden rounded-xl border border-slate-700 bg-cockpit-950/70 text-xs">
           <summary class="cursor-pointer select-none px-3 py-2.5 font-semibold text-slate-200 flex items-center gap-2 flex-wrap"><span>Fiche FFVL</span><span id="ffvlCardBadge"></span></summary>
           <div id="ffvlCardBody" class="px-3 pb-3 space-y-1.5 text-slate-300"></div>
@@ -567,25 +595,6 @@
         <span style="color:#ea580c">■ 28–38</span> <span style="color:#dc2626">■ 38–48</span> <span style="color:#9f1239">■ &gt;48</span>
         — fond ambré = vent faible (2–16 km/h). Valeurs interpolées entre les niveaux du modèle, non mesurées.
       </p>
-    </section>
-
-    <!-- COMPARATIF MULTI-MODÈLES À L'HEURE SÉLECTIONNÉE -->
-    <section class="bg-cockpit-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-        <div>
-          <h3 class="text-base sm:text-lg font-bold text-white">Comparatif Multi-Modèles à l'Heure Sélectionnée</h3>
-          <p id="modelComparisonSubtitle" class="text-xs text-slate-400">
-            Confrontation directe des modèles numériques sur le décollage actif.
-          </p>
-        </div>
-        <div class="flex items-center gap-3 text-xs text-slate-400">
-          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Favorable</span>
-          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>Limite</span>
-          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Défavorable</span>
-        </div>
-      </div>
-
-      <div id="modelsComparisonGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3"></div>
     </section>
 
     <!-- MÉTÉO-PARAPENTE & WINDY, OUVERTS SUR LE SPOT SÉLECTIONNÉ -->
@@ -2928,6 +2937,15 @@
       renderAltitudeAirgram();
     }
 
+    function toggleSpotSheet(force) {
+      const card = document.getElementById('spotCard');
+      if (!card) return;
+      const collapsed = typeof force === 'boolean' ? force : !card.classList.contains('sheet-collapsed');
+      card.classList.toggle('sheet-collapsed', collapsed);
+      document.getElementById('spotSheetToggle')?.setAttribute('aria-expanded', String(!collapsed));
+      try { localStorage.setItem('parawind_sheet_collapsed', collapsed ? '1' : '0'); } catch (e) { /* ignore */ }
+    }
+
     function renderModelsComparison() {
       const grid = document.getElementById('modelsComparisonGrid');
       const sub = document.getElementById('modelComparisonSubtitle');
@@ -2941,11 +2959,11 @@
       const arrow = (dir, color) => `<svg class="w-3.5 h-3.5 inline-block align-[-2px]" style="color:${color}; transform: rotate(${normalizeAngle(dir + 180)}deg);" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L19 21L12 17L5 21L12 2Z"/></svg>`;
       const rowHtml = (name, color, spd, dir, gust, status, label, strong) => `
         <tr class="border-t border-slate-800/70 ${strong ? 'bg-cockpit-850/70' : ''}">
-          <td class="py-1.5 px-2 text-left text-xs ${strong ? 'font-extrabold text-white' : 'font-bold'}" style="${color ? 'color:' + color : ''}">${name}</td>
-          <td class="py-1.5 px-2 font-mono text-sm font-bold text-white">${spd == null ? '—' : formatSpeed(spd, 0)}</td>
-          <td class="py-1.5 px-2 font-mono text-xs text-slate-200 whitespace-nowrap">${dir == null ? '—' : arrow(dir, getMeteoParaArrowColor(spd)) + ' ' + degToCardinal(dir) + ' <span class="text-slate-500">' + Math.round(dir) + '°</span>'}</td>
-          <td class="py-1.5 px-2 font-mono text-xs text-slate-300">${gust == null ? '—' : formatSpeed(gust, 0)}</td>
-          <td class="py-1.5 px-2 text-left text-[11px] text-slate-300 whitespace-nowrap"><span class="inline-block w-2 h-2 rounded-full mr-1.5 ${dot[status] || dot.unknown}"></span>${label}</td>
+          <td class="py-[3px] pr-1 text-left text-[10px] sm:text-[11px] leading-tight ${strong ? 'font-extrabold text-white' : 'font-bold'}" style="${color ? 'color:' + color : ''}">${name}</td>
+          <td class="py-[3px] px-0.5 font-mono text-[11px] sm:text-xs font-bold text-white">${spd == null ? '—' : formatSpeedNumber(spd, 0)}</td>
+          <td class="py-[3px] px-0.5 font-mono text-[10px] sm:text-[11px] text-slate-200 whitespace-nowrap">${dir == null ? '—' : arrow(dir, getMeteoParaArrowColor(spd)) + ' ' + degToCardinal(dir) + ' <span class="text-slate-500">' + Math.round(dir) + '°</span>'}</td>
+          <td class="py-[3px] px-0.5 font-mono text-[10px] sm:text-[11px] text-slate-300">${gust == null ? '—' : formatSpeedNumber(gust, 0)}</td>
+          <td class="py-[3px] pl-1 text-left text-[9px] sm:text-[10px] text-slate-300 whitespace-nowrap leading-tight"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${dot[status] || dot.unknown}"></span>${label}</td>
         </tr>`;
 
       const cons = getConsensusForSpotHour(spot.id, state.hourIndex);
@@ -2956,16 +2974,17 @@
       const rows = WEATHER_MODELS.filter((m) => !m.altOnly).map((m) => {
         const pt = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex];
         if (!pt || pt.windSpeed == null) {
-          return `<tr class="border-t border-slate-800/70"><td class="py-1.5 px-2 text-left text-xs font-bold" style="color:${m.accent}">${m.short}</td><td colspan="4" class="py-1.5 px-2 text-left text-[11px] text-slate-500">Non disponible à cette heure</td></tr>`;
+          return `<tr class="border-t border-slate-800/70"><td class="py-[3px] pr-1 text-left text-[10px] sm:text-[11px] font-bold leading-tight" style="color:${m.accent}">${m.short}</td><td colspan="4" class="py-[3px] px-0.5 text-left text-[10px] text-slate-500">Non disponible à cette heure</td></tr>`;
         }
         const ev = evaluateForecastPoint(pt, spot);
         return rowHtml(m.short, m.accent, pt.windSpeed, pt.windDir, pt.windGust ?? pt.windSpeed * 1.25, ev.status, ev.label, false);
       }).join('');
 
+      const unit = state.unit === 'kt' ? 'kt' : state.unit === 'ms' ? 'm/s' : 'km/h';
       grid.className = 'overflow-x-auto';
-      grid.innerHTML = `<table class="w-full text-center border-collapse min-w-[440px]">
-        <thead><tr class="text-[10px] uppercase tracking-wider text-slate-500">
-          <th class="py-1 px-2 text-left font-semibold">Modèle</th><th class="py-1 px-2 font-semibold">Vent</th><th class="py-1 px-2 font-semibold">Direction</th><th class="py-1 px-2 font-semibold">Rafales</th><th class="py-1 px-2 text-left font-semibold">Verdict</th>
+      grid.innerHTML = `<table class="w-full text-center border-collapse">
+        <thead><tr class="text-[8px] sm:text-[9px] uppercase tracking-wider text-slate-500">
+          <th class="pb-0.5 pr-1 text-left font-semibold">Modèle</th><th class="pb-0.5 px-0.5 font-semibold">Vent <span class="normal-case">${unit}</span></th><th class="pb-0.5 px-0.5 font-semibold">Direction</th><th class="pb-0.5 px-0.5 font-semibold">Rafales <span class="normal-case">${unit}</span></th><th class="pb-0.5 pl-1 text-left font-semibold">Verdict</th>
         </tr></thead><tbody>${consRow}${rows}</tbody></table>`;
     }
 
@@ -3457,6 +3476,7 @@
       });
 
       setupModelCurves();
+      try { if (localStorage.getItem('parawind_sheet_collapsed') === '1') toggleSpotSheet(true); } catch (e) { /* ignore */ }
 
       document.getElementById('hourSlider')?.addEventListener('input', (e) => {
         state.hourIndex = Number(e.target.value);
