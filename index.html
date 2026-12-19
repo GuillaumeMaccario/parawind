@@ -320,6 +320,10 @@
         </div>
     <!-- CONTRÔLE TEMPOREL : juste sous la carte -->
     <div class="border-t border-slate-800 bg-cockpit-900 px-3 py-2.5 space-y-1.5">
+      <div id="modelCurves" class="select-none">
+        <div id="modelCurvesSvg" class="w-full overflow-hidden" style="height:96px;touch-action:pan-y;cursor:pointer"></div>
+        <div id="modelCurvesChips" class="flex flex-wrap gap-x-1.5 gap-y-0.5 mt-0.5 text-[9px] sm:text-[10px] leading-tight"></div>
+      </div>
       <div class="flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
         <div class="flex items-center gap-1 overflow-x-auto" id="dayTabsContainer"></div>
         <div class="flex items-center gap-1.5 md:ml-auto shrink-0">
@@ -2451,6 +2455,108 @@
       }
     }
 
+    // Petit graphique : une courbe de vent par modèle pour le jour choisi, aligné sur le curseur d'heures (6h → 21h)
+    function renderModelCurves() {
+      const host = document.getElementById('modelCurvesSvg');
+      const chips = document.getElementById('modelCurvesChips');
+      const slider = document.getElementById('hourSlider');
+      if (!host || !chips || !slider) return;
+      const W = Math.round(host.getBoundingClientRect().width);
+      if (!W) return;
+      const H = window.matchMedia('(pointer: coarse)').matches ? 82 : 96, top = 8, bottom = 12, plotH = H - top - bottom;
+      host.style.height = H + 'px';
+      const padL = (parseFloat(getComputedStyle(slider).getPropertyValue('--thumb')) || 18) / 2;   // même marge que le rond du curseur
+      const spot = state.spots.find((s) => s.id === state.selectedSpotId) || state.spots[0];
+      const data = spot ? state.forecastBySpot[spot.id] : null;
+      if (!data) { host.innerHTML = '<div class="text-[11px] text-slate-500 pt-6 text-center">Chargement des prévisions…</div>'; chips.innerHTML = ''; return; }
+      const day = Math.floor(state.hourIndex / 24), selH = state.hourIndex % 24;
+      const hours = Array.from({ length: 16 }, (_, i) => i + 6);
+      const x = (h) => padL + (W - 2 * padL) * ((h - 6) / 15);
+      const series = WEATHER_MODELS.filter((m) => !m.altOnly).map((m) => ({
+        m, v: hours.map((h) => { const pt = data[m.key]?.[day * 24 + h]; return pt && pt.windSpeed != null ? pt.windSpeed : null; })
+      })).filter((r) => r.v.some((v) => v != null));
+      const maxV = Math.max(0, ...series.flatMap((r) => r.v.filter((v) => v != null)));
+      const yMax = Math.max(45, Math.ceil(maxV / 15) * 15);
+      const y = (v) => top + plotH * (1 - Math.min(v, yMax) / yMax);
+
+      let g = '';
+      // plage de vent acceptée par le spot (zone verte discrète)
+      if (spot && spot.maxSpeed != null) {
+        const y1 = y(spot.maxSpeed), y2 = y(spot.minSpeed || 0);
+        g += `<rect x="${padL}" y="${y1.toFixed(1)}" width="${(W - 2 * padL).toFixed(1)}" height="${Math.max(0, y2 - y1).toFixed(1)}" fill="rgba(16,185,129,.09)"/>`;
+      }
+      for (let v = 0; v <= yMax; v += 15) {
+        g += `<line x1="${padL}" x2="${W - padL}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#334155" stroke-width="1" ${v ? 'stroke-dasharray="3 3"' : ''}/>`;
+        g += `<text x="2" y="${(y(v) - 2).toFixed(1)}" font-size="8" fill="#64748b" font-family="JetBrains Mono, monospace">${v}${v === yMax ? ' km/h' : ''}</text>`;
+      }
+      hours.filter((h) => h % 3 === 0).forEach((h) => {
+        g += `<text x="${x(h).toFixed(1)}" y="${H - 2}" font-size="8" text-anchor="middle" fill="${h === selH ? '#7dd3fc' : '#64748b'}" font-family="JetBrains Mono, monospace">${h}h</text>`;
+      });
+      // colonne de l'heure choisie
+      const colW = (W - 2 * padL) / 15;
+      g += `<rect x="${(x(selH) - colW / 2).toFixed(1)}" y="${top}" width="${colW.toFixed(1)}" height="${plotH}" fill="rgba(255,255,255,.10)"/>`;
+      // courbes : toutes pareilles, lissées (interpolation monotone : passe par chaque point, sans bosses inventées)
+      const smooth = (pts) => {
+        const n = pts.length;
+        if (n < 3) return 'M' + pts.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' L');
+        const dx = [], sl = [];
+        for (let i = 0; i < n - 1; i++) { dx.push(pts[i + 1][0] - pts[i][0]); sl.push((pts[i + 1][1] - pts[i][1]) / dx[i]); }
+        const t = [sl[0]];
+        for (let i = 1; i < n - 1; i++) t.push(sl[i - 1] * sl[i] <= 0 ? 0 : (sl[i - 1] + sl[i]) / 2);
+        t.push(sl[n - 2]);
+        for (let i = 0; i < n - 1; i++) {
+          if (sl[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+          const a1 = t[i] / sl[i], b1 = t[i + 1] / sl[i], h2 = a1 * a1 + b1 * b1;
+          if (h2 > 9) { const k = 3 / Math.sqrt(h2); t[i] = k * a1 * sl[i]; t[i + 1] = k * b1 * sl[i]; }
+        }
+        let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+        for (let i = 0; i < n - 1; i++) {
+          const c1x = pts[i][0] + dx[i] / 3, c2x = pts[i + 1][0] - dx[i] / 3;
+          d += ` C${c1x.toFixed(1)},${(pts[i][1] + t[i] * dx[i] / 3).toFixed(1)} ${c2x.toFixed(1)},${(pts[i + 1][1] - t[i + 1] * dx[i] / 3).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+        }
+        return d;
+      };
+      series.forEach((r) => {
+        let seg = [];
+        const flush = () => { if (seg.length > 1) g += `<path d="${smooth(seg)}" fill="none" stroke="${r.m.accent}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>`; seg = []; };
+        r.v.forEach((v, i) => { if (v == null) flush(); else seg.push([x(hours[i]), y(v)]); });
+        flush();
+      });
+      series.forEach((r) => {
+        const v = r.v[selH - 6];
+        if (selH >= 6 && selH <= 21 && v != null) g += `<circle cx="${x(selH).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.6" fill="${r.m.accent}" stroke="#0b1220" stroke-width="1"/>`;
+      });
+      host.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">${g}</svg>`;
+
+      // valeurs à l'heure choisie : vitesse (rafale) et direction, du plus fort au plus faible
+      const rows = series.map((r) => ({ m: r.m, pt: data[r.m.key]?.[state.hourIndex] })).filter((r) => r.pt && r.pt.windSpeed != null)
+        .sort((a, b) => b.pt.windSpeed - a.pt.windSpeed);
+      chips.innerHTML = rows.map((r) => {
+        const gust = r.pt.windGust != null ? `<span class="text-slate-500">(${Math.round(r.pt.windGust)})</span>` : '';
+        const arrow = r.pt.windDir != null ? `<span style="display:inline-block;transform:rotate(${Math.round(r.pt.windDir + 180)}deg);color:${r.m.accent}">↑</span>` : '';
+        const nm = { ecmwf: 'EC 0.25', ecmwf_hres: 'HRES' }[r.m.key] || r.m.short;
+        return `<span class="inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1 bg-cockpit-950/70"><i class="inline-block w-1.5 h-1.5 rounded-full" style="background:${r.m.accent}"></i><span class="text-slate-400">${nm}</span><b class="font-mono text-slate-100">${Math.round(r.pt.windSpeed)}</b>${gust}${arrow}</span>`;
+      }).join('');
+    }
+    function setupModelCurves() {
+      const host = document.getElementById('modelCurvesSvg');
+      if (!host) return;
+      if (window.ResizeObserver) new ResizeObserver(() => renderModelCurves()).observe(host);
+      // toucher ou glisser sur le graphique change l'heure, comme le curseur
+      const pick = (ev) => {
+        const slider = document.getElementById('hourSlider');
+        const r = host.getBoundingClientRect();
+        const padL = (parseFloat(getComputedStyle(slider).getPropertyValue('--thumb')) || 18) / 2;
+        const h = Math.max(6, Math.min(21, Math.round(6 + ((ev.clientX - r.left - padL) / (r.width - 2 * padL)) * 15)));
+        const idx = Math.floor(state.hourIndex / 24) * 24 + h;
+        if (idx !== state.hourIndex) { state.hourIndex = idx; renderAll(); }
+      };
+      let dragging = false;
+      host.addEventListener('pointerdown', (ev) => { dragging = true; try { host.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ } pick(ev); });
+      host.addEventListener('pointermove', (ev) => { if (dragging) pick(ev); });
+      ['pointerup', 'pointercancel'].forEach((n) => host.addEventListener(n, () => { dragging = false; }));
+    }
+
     // Couleur d'une note : vert ≥ 75, orange 55–74 (limite), rouge < 55 (gris si pas de donnée)
     function slotColor(score) {
       if (score == null) return '#334155';
@@ -3287,6 +3393,7 @@
       renderEmbeds();
       renderSpotCards();
       renderTimelineControls();
+      renderModelCurves();
       renderMapOverlay();
       renderSpotDetails();
       renderAltitudeAirgram();
@@ -3348,6 +3455,8 @@
       document.querySelectorAll('.baselayer-btn').forEach((btn) => {
         btn.addEventListener('click', () => setBaseLayer(btn.dataset.baselayer));
       });
+
+      setupModelCurves();
 
       document.getElementById('hourSlider')?.addEventListener('input', (e) => {
         state.hourIndex = Number(e.target.value);
