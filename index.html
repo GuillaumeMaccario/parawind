@@ -3426,7 +3426,7 @@
     }
 
     function attachEvents() {
-      document.getElementById('spotSelect')?.addEventListener('change', (e) => selectSpot(e.target.value));
+      document.getElementById('spotSelect')?.addEventListener('change', (e) => { selectSpot(e.target.value); e.target.blur(); });
       document.getElementById('refreshBtn')?.addEventListener('click', () => refreshAllForecasts(true));
       document.getElementById('fanToggleBtn')?.addEventListener('click', toggleFan);
       document.getElementById('fanListBtn')?.addEventListener('click', toggleFanList);
@@ -3438,8 +3438,10 @@
         refreshFfvlDots(true);
       });
       document.addEventListener('keydown', (e) => {
-        const t = e.target && e.target.tagName;
-        if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+        const el = e.target, t = el && el.tagName;
+        // On ne bloque que la saisie de texte ; liste déroulante, curseur et boutons laissent passer ←/→
+        const typing = t === 'TEXTAREA' || (el && el.isContentEditable) || (t === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
+        if (typing || (t === 'INPUT' && el.type === 'range') || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === 'ArrowLeft') { document.getElementById('prevHourBtn')?.click(); e.preventDefault(); }
         else if (e.key === 'ArrowRight') { document.getElementById('nextHourBtn')?.click(); e.preventDefault(); }
       });
