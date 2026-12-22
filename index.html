@@ -561,6 +561,8 @@
               <p id="modelComparisonSubtitle" class="text-[10px] sm:text-[11px] text-slate-400 leading-tight">
                 Confrontation directe des modèles numériques sur le décollage actif.
               </p>
+              <button type="button" id="meteoblueAddBtn" onclick="addMeteoblue()" class="mt-1 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer">+ Ajouter meteoblue</button>
+              <span id="meteoblueUsage" class="block mt-0.5 text-[10px] sm:text-[11px] text-slate-500"></span>
             </div>
             <div class="flex flex-col items-start gap-0.5 text-[9px] sm:text-[10px] text-slate-400 shrink-0 leading-tight">
               <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Favorable</span>
@@ -640,18 +642,6 @@
       <div>
         Données météorologiques fournies par Open-Meteo (AROME, ICON-2I, ICON-EU, ARPEGE, ECMWF, GFS…). Vérifiez toujours les balises locales et les conditions aérologiques avant le décollage.
       </div>
-      <details class="inline-block text-left max-w-md w-full">
-        <summary class="cursor-pointer text-slate-400 hover:text-white select-none">Clé meteoblue (optionnel)</summary>
-        <div class="mt-2 space-y-2 rounded-xl border border-slate-700 bg-cockpit-950/70 p-3">
-          <p class="text-slate-400">Ajoute le modèle meteoblue (poids 2 dans la note). La clé reste sur cet appareil, elle n'est jamais envoyée ailleurs que chez meteoblue.</p>
-          <div class="flex gap-2">
-            <input id="meteoblueKeyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Colle ta clé API gratuite" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white focus:border-sky-400 focus:outline-none" />
-            <button type="button" id="meteoblueKeySave" class="px-3 py-2 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-semibold cursor-pointer">Enregistrer</button>
-          </div>
-          <div id="meteoblueKeyState" class="text-slate-500"></div>
-          <a href="https://www.meteoblue.com" target="_blank" rel="noopener" class="text-sky-300 hover:text-sky-200 underline">Prévisions meteoblue</a>
-        </div>
-      </details>
     </footer>
   </div>
 
@@ -1026,16 +1016,33 @@
       { key: 'gfs', label: 'GFS (13 km)', short: 'GFS', endpoint: 'https://api.open-meteo.com/v1/gfs', modelParam: 'gfs_seamless', maxHours: 168, accent: '#f472b6' }
     ];
 
-    // meteoblue : modèle optionnel, actif seulement si une clé personnelle est enregistrée sur cet appareil (jamais dans le code)
+    // meteoblue : modèle ajouté À LA DEMANDE (bouton), un appel par spot, gardé 12 h sur l'appareil.
+    // La clé est volontairement dans le code (choix du propriétaire) : elle est lisible par quiconque ouvre la page.
+    const METEOBLUE_KEY = 'lpBzfSwtxIsvkH58';
+    const METEOBLUE_TTL_MS = 12 * 3600 * 1000;
     const METEOBLUE_MODEL = { key: 'meteoblue', label: 'meteoblue (multi-modèles)', short: 'meteoblue', source: 'meteoblue', maxHours: 168, accent: '#e879f9' };
-    function getMeteoblueKey() { try { return (localStorage.getItem('parawind_meteoblue_key') || '').trim(); } catch (e) { return ''; } }
-    function syncMeteoblueModel() {
-      const i = WEATHER_MODELS.findIndex((m) => m.key === 'meteoblue');
-      const on = !!getMeteoblueKey();
-      if (on && i < 0) WEATHER_MODELS.push(METEOBLUE_MODEL);
-      else if (!on && i >= 0) WEATHER_MODELS.splice(i, 1);
+    function mbCacheLoad() { try { return JSON.parse(localStorage.getItem('parawind_mb_cache_v1') || '{}') || {}; } catch (e) { return {}; } }
+    function mbCacheSave(c) { try { localStorage.setItem('parawind_mb_cache_v1', JSON.stringify(c)); } catch (e) { /* ignore */ } }
+    function mbEntryValid(spot, e) {
+      return !!(e && Date.now() - e.t < METEOBLUE_TTL_MS && Math.abs(e.lat - spot.lat) < 1e-4 && Math.abs(e.lon - spot.lon) < 1e-4 && Array.isArray(e.series));
     }
-    syncMeteoblueModel();
+    // Remet dans les prévisions les données meteoblue encore valides ; le modèle n'est listé que si au moins un spot en a
+    function syncMeteoblueModel() {
+      const cache = mbCacheLoad();
+      let any = false, dirty = false;
+      for (const spot of (state.spots || [])) {
+        const e = cache[spot.id];
+        if (e && !mbEntryValid(spot, e)) { delete cache[spot.id]; dirty = true; continue; }
+        if (e) {
+          any = true;
+          if (state.forecastBySpot?.[spot.id]) state.forecastBySpot[spot.id].meteoblue = e.series;
+        }
+      }
+      if (dirty) mbCacheSave(cache);
+      const i = WEATHER_MODELS.findIndex((m) => m.key === 'meteoblue');
+      if (any && i < 0) WEATHER_MODELS.push(METEOBLUE_MODEL);
+      else if (!any && i >= 0) WEATHER_MODELS.splice(i, 1);
+    }
 
     const ALTITUDE_BANDS = [
       { id: '1950m', label: '~1950 m', sub: '800 hPa', speedKey: 'windSpeed800', dirKey: 'windDir800' },
@@ -1877,8 +1884,7 @@
 
 
     async function fetchMeteoblue(spot, model) {
-      const key = getMeteoblueKey();
-      if (!key) { const e = new Error('meteoblue : pas de clé'); e.zone = true; throw e; }
+      const key = METEOBLUE_KEY;
       const mk = (pk) => `https://my.meteoblue.com/packages/${pk}?` + new URLSearchParams({
         lat: spot.lat.toFixed(4), lon: spot.lon.toFixed(4), asl: String(Math.round(spot.altitude || 0)),
         apikey: key, format: 'json', tz: 'Europe/Paris', timeformat: 'iso8601', windspeed: 'kmh', temperature: 'C'
@@ -1915,6 +1921,81 @@
         };
       });
       return out;
+    }
+
+    // Compteur de crédits lu chez meteoblue (tous appareils confondus) : somme des "request_credits" de toutes les pages
+    const METEOBLUE_BUDGET = 10000000;
+    function renderMeteoblueUsage() {
+      const el = document.getElementById('meteoblueUsage');
+      if (!el) return;
+      let u = null;
+      try { u = JSON.parse(localStorage.getItem('parawind_mb_usage_v1') || 'null'); } catch (e) { /* ignore */ }
+      if (!u || typeof u.used !== 'number') { el.textContent = ''; return; }
+      const n = (v) => Math.round(v).toLocaleString('fr-FR');
+      const CALL = 24000;  // un ajout meteoblue = Basic 1 h (8 000) + Wind 3 h (16 000)
+      const calls = Math.round((u.used / CALL) * 10) / 10;
+      el.textContent = `meteoblue : ${String(calls).replace('.', ',')} / ${Math.floor(METEOBLUE_BUDGET / CALL)} ajouts utilisés`;
+      el.title = `${n(u.used)} / ${n(METEOBLUE_BUDGET)} crédits, lus sur ton compte meteoblue (tous appareils confondus)`;
+    }
+    async function refreshMeteoblueUsage(force) {
+      let u = null;
+      try { u = JSON.parse(localStorage.getItem('parawind_mb_usage_v1') || 'null'); } catch (e) { /* ignore */ }
+      if (!force && u && Date.now() - u.t < 6 * 3600 * 1000) return;
+      try {
+        let used = 0, page = 1, total = null, seen = 0;
+        while (page <= 40) {
+          const res = await fetch(`https://my.meteoblue.com/account/usage?apikey=${encodeURIComponent(METEOBLUE_KEY)}&page=${page}&per=100`);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const j = await res.json();
+          const items = Array.isArray(j.items) ? j.items : [];
+          items.forEach((it) => { used += Number(it.request_credits) || 0; });
+          seen += items.length;
+          total = j.metadata && typeof j.metadata.total === 'number' ? j.metadata.total : seen;
+          if (!items.length || seen >= total) break;
+          page++;
+        }
+        localStorage.setItem('parawind_mb_usage_v1', JSON.stringify({ t: Date.now(), used }));
+      } catch (e) { /* compteur indisponible : on garde la dernière valeur connue, sinon rien */ }
+      renderMeteoblueUsage();
+    }
+
+    function renderMeteoblueBtn() {
+      const btn = document.getElementById('meteoblueAddBtn');
+      if (!btn) return;
+      const spot = state.spots.find((x) => x.id === state.selectedSpotId) || state.spots[0];
+      if (!spot) return;
+      const e = mbCacheLoad()[spot.id];
+      if (state.mbLoading) { btn.textContent = 'meteoblue…'; btn.disabled = true; return; }
+      btn.disabled = false;
+      if (mbEntryValid(spot, e)) {
+        const h = Math.max(0, METEOBLUE_TTL_MS - (Date.now() - e.t)) / 3600000;
+        btn.textContent = `✓ meteoblue inclus (encore ${Math.ceil(h)} h)`;
+        btn.className = btn.className.replace('text-fuchsia-300', 'text-emerald-300').replace(/border-fuchsia-500\/40/, 'border-emerald-500/40');
+      } else {
+        btn.textContent = '+ Ajouter meteoblue';
+        btn.className = btn.className.replace('text-emerald-300', 'text-fuchsia-300').replace(/border-emerald-500\/40/, 'border-fuchsia-500/40');
+      }
+    }
+
+    async function addMeteoblue() {
+      const spot = state.spots.find((x) => x.id === state.selectedSpotId) || state.spots[0];
+      if (!spot || state.mbLoading) return;
+      const cache = mbCacheLoad();
+      if (mbEntryValid(spot, cache[spot.id])) { showToast('meteoblue est déjà inclus pour ce spot (données de moins de 12 h).', 'info'); return; }
+      state.mbLoading = true; renderMeteoblueBtn();
+      try {
+        const series = await fetchMeteoblue(spot, METEOBLUE_MODEL);
+        cache[spot.id] = { t: Date.now(), lat: spot.lat, lon: spot.lon, series };
+        mbCacheSave(cache);
+        syncMeteoblueModel();
+        showToast('meteoblue ajouté pour ce spot', 'success');
+        refreshMeteoblueUsage(true);
+      } catch (err) {
+        const m = String(err && err.message || '');
+        showToast(/40[13]/.test(m) ? 'meteoblue a refusé la clé (' + m + ')' : /429/.test(m) ? 'meteoblue : limite atteinte, réessaie plus tard' : (err instanceof TypeError ? 'meteoblue injoignable (réseau ou accès bloqué)' : m || 'meteoblue : erreur'), 'error');
+      }
+      state.mbLoading = false;
+      renderAll();
     }
 
     async function fetchModelForSpot(spot, model) {
@@ -2146,7 +2227,7 @@
         state.spots.map(async (spot) => {
           newForecastBySpot[spot.id] = {};
           await Promise.all(
-            WEATHER_MODELS.map(async (model) => {
+            WEATHER_MODELS.filter((m) => m.source !== 'meteoblue').map(async (model) => {
               try {
                 const series = await fetchModelForSpot(spot, model);
                 if (model.source !== 'meteoblue') await mergeExtras(series, spot, model);
@@ -2168,11 +2249,12 @@
       );
 
       state.forecastBySpot = newForecastBySpot;
+      syncMeteoblueModel();
       state.isLiveData = anyLive;
       state.lastUpdated = new Date();
       const badge = document.getElementById('dataSourceBadge');
       const timeStr = state.lastUpdated.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      const CORE_MODELS = WEATHER_MODELS.filter((m) => !m.altOnly);
+      const CORE_MODELS = WEATHER_MODELS.filter((m) => !m.altOnly && m.source !== 'meteoblue');
       const isOk = (m) => !failByModel[m.key] && (okByModel[m.key] || 0) >= 1;
       const okModels = CORE_MODELS.filter(isOk);
       const missing = CORE_MODELS.filter((m) => !isOk(m)).map((m) => m.short);
@@ -2184,7 +2266,7 @@
       state.modelsOk = okModels.length;
       if (badge) {
         badge.textContent = anyLive
-          ? `${getMeteoblueKey() ? 'Open-Meteo + meteoblue' : 'Open-Meteo'} • ${okModels.length}/${CORE_MODELS.length} modèles à jour • Maj ${timeStr}`
+          ? `Open-Meteo • ${okModels.length}/${CORE_MODELS.length} modèles à jour • Maj ${timeStr}`
           : `Hors ligne • aucune donnée • Maj ${timeStr}`;
         badge.title = 'Cliquer pour voir le détail des modèles';
       }
@@ -2821,7 +2903,7 @@
         }).join('');
       }
 
-      const tabItems = [{ key: 'best', label: 'Meilleur modèle' }, ...WEATHER_MODELS.map((m) => ({ key: m.key, label: m.short }))];
+      const tabItems = [{ key: 'best', label: 'Meilleur modèle' }, ...WEATHER_MODELS.filter((m) => m.source !== 'meteoblue').map((m) => ({ key: m.key, label: m.short }))];
       tabsEl.innerHTML = tabItems.map((t) => `
         <button type="button" onclick="setAirgramModel('${t.key}')" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 transition cursor-pointer ${
           state.airgramModelKey === t.key ? 'bg-sky-500 text-slate-950 border-sky-400' : 'bg-cockpit-950 text-slate-300 border-slate-800 hover:bg-cockpit-850'
@@ -3054,7 +3136,7 @@
         : rowHtml('Moyenne pondérée', null, cons.avgSpeed, cons.avgDir, cons.avgGust, scoreTheme(cons), scoreLabel(cons), true,
             WEATHER_MODELS.some((m) => { if (m.altOnly || m.noConsensus) return false; const q = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex]; return q && q.windSpeed != null && q.windGust == null; }));
 
-      const rows = WEATHER_MODELS.filter((m) => !m.altOnly).map((m) => {
+      const rows = WEATHER_MODELS.filter((m) => !m.altOnly && !(m.source === 'meteoblue' && !state.forecastBySpot[spot.id]?.meteoblue)).map((m) => {
         const pt = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex];
         if (!pt || pt.windSpeed == null) {
           return `<tr class="border-t border-slate-800/70"><td class="py-[3px] pr-1 text-left text-[10px] sm:text-[11px] font-bold leading-tight" style="color:${m.accent}">${m.short}</td><td colspan="4" class="py-[3px] px-0.5 text-left text-[10px] text-slate-500">Non disponible à cette heure</td></tr>`;
@@ -3504,6 +3586,8 @@
       renderSpotDetails();
       renderAltitudeAirgram();
       renderModelsComparison();
+      renderMeteoblueBtn();
+      renderMeteoblueUsage();
     }
 
     function attachEvents() {
@@ -3565,22 +3649,12 @@
       });
 
       setupModelCurves();
+      refreshMeteoblueUsage(false);
       try { if (localStorage.getItem('parawind_sheet_collapsed') === '1') toggleSpotSheet(true); } catch (e) { /* ignore */ }
 
       document.getElementById('hourSlider')?.addEventListener('input', (e) => {
         state.hourIndex = Number(e.target.value);
         renderAll();
-      });
-
-      const mbState = () => { const el = document.getElementById('meteoblueKeyState'); if (el) el.textContent = getMeteoblueKey() ? 'Clé enregistrée : meteoblue actif. Laisse le champ vide puis Enregistrer pour le retirer.' : 'Aucune clé : meteoblue désactivé.'; };
-      mbState();
-      document.getElementById('meteoblueKeySave')?.addEventListener('click', () => {
-        const inp = document.getElementById('meteoblueKeyInput');
-        const v = (inp.value || '').trim();
-        try { if (v) localStorage.setItem('parawind_meteoblue_key', v); else if (!getMeteoblueKey() || confirm('Retirer la clé meteoblue ?')) localStorage.removeItem('parawind_meteoblue_key'); } catch (e) { /* ignore */ }
-        inp.value = '';
-        syncMeteoblueModel(); mbState();
-        refreshAllForecasts(true);
       });
 
       document.getElementById('prevHourBtn')?.addEventListener('click', () => {
