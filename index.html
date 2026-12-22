@@ -629,6 +629,18 @@
       <div>
         Données météorologiques fournies par Open-Meteo (AROME, ICON-2I, ICON-EU, ARPEGE, ECMWF, GFS…). Vérifiez toujours les balises locales et les conditions aérologiques avant le décollage.
       </div>
+      <details class="inline-block text-left max-w-md w-full">
+        <summary class="cursor-pointer text-slate-400 hover:text-white select-none">Clé meteoblue (optionnel)</summary>
+        <div class="mt-2 space-y-2 rounded-xl border border-slate-700 bg-cockpit-950/70 p-3">
+          <p class="text-slate-400">Ajoute le modèle meteoblue (poids 2 dans la note). La clé reste sur cet appareil, elle n'est jamais envoyée ailleurs que chez meteoblue.</p>
+          <div class="flex gap-2">
+            <input id="meteoblueKeyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Colle ta clé API gratuite" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cockpit-950 border border-slate-700 text-white focus:border-sky-400 focus:outline-none" />
+            <button type="button" id="meteoblueKeySave" class="px-3 py-2 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-semibold cursor-pointer">Enregistrer</button>
+          </div>
+          <div id="meteoblueKeyState" class="text-slate-500"></div>
+          <a href="https://www.meteoblue.com" target="_blank" rel="noopener" class="text-sky-300 hover:text-sky-200 underline">Prévisions meteoblue</a>
+        </div>
+      </details>
     </footer>
   </div>
 
@@ -1002,6 +1014,17 @@
       { key: 'dmi', label: 'DMI Harmonie AROME Europe', short: 'DMI', endpoint: 'https://api.open-meteo.com/v1/forecast', modelParam: 'dmi_harmonie_arome_europe', maxHours: 60, accent: '#c084fc', noConsensus: true },
       { key: 'gfs', label: 'GFS (13 km)', short: 'GFS', endpoint: 'https://api.open-meteo.com/v1/gfs', modelParam: 'gfs_seamless', maxHours: 168, accent: '#f472b6' }
     ];
+
+    // meteoblue : modèle optionnel, actif seulement si une clé personnelle est enregistrée sur cet appareil (jamais dans le code)
+    const METEOBLUE_MODEL = { key: 'meteoblue', label: 'meteoblue (multi-modèles)', short: 'meteoblue', source: 'meteoblue', maxHours: 168, accent: '#e879f9' };
+    function getMeteoblueKey() { try { return (localStorage.getItem('parawind_meteoblue_key') || '').trim(); } catch (e) { return ''; } }
+    function syncMeteoblueModel() {
+      const i = WEATHER_MODELS.findIndex((m) => m.key === 'meteoblue');
+      const on = !!getMeteoblueKey();
+      if (on && i < 0) WEATHER_MODELS.push(METEOBLUE_MODEL);
+      else if (!on && i >= 0) WEATHER_MODELS.splice(i, 1);
+    }
+    syncMeteoblueModel();
 
     const ALTITUDE_BANDS = [
       { id: '1950m', label: '~1950 m', sub: '800 hPa', speedKey: 'windSpeed800', dirKey: 'windDir800' },
@@ -1702,8 +1725,8 @@
 
       // Poids selon l'échéance : modèles haute résolution (AROME, ICON-2I) fiables à J0–J2, ECMWF/ICON-EU/GFS au-delà
       const wTable = hourIdx < 72
-        ? { arome: 3, icon2i: 2.5, icon_eu: 2, arpege: 2, ecmwf_hres: 2, aifs: 1, gfs: 1 }
-        : { arome: 0.5, icon2i: 0.5, icon_eu: 2, arpege: 2, ecmwf_hres: 3, aifs: 1.5, gfs: 2 };
+        ? { arome: 3, icon2i: 2.5, icon_eu: 2, arpege: 2, ecmwf_hres: 2, aifs: 1, gfs: 1, meteoblue: 2 }
+        : { arome: 0.5, icon2i: 0.5, icon_eu: 2, arpege: 2, ecmwf_hres: 3, aifs: 1.5, gfs: 2, meteoblue: 2 };
       entries.forEach((e) => { e.w = wTable[e.model.key] ?? 1; });
       const wSum = entries.reduce((acc, e) => acc + e.w, 0);
       const wAvg = (fn) => entries.reduce((acc, e) => acc + fn(e) * e.w, 0) / wSum;
@@ -1842,7 +1865,49 @@
     let timelineDates = buildTimelineTimestamps();
 
 
+    async function fetchMeteoblue(spot, model) {
+      const key = getMeteoblueKey();
+      if (!key) { const e = new Error('meteoblue : pas de clé'); e.zone = true; throw e; }
+      const mk = (pk) => `https://my.meteoblue.com/packages/${pk}?` + new URLSearchParams({
+        lat: spot.lat.toFixed(4), lon: spot.lon.toFixed(4), asl: String(Math.round(spot.altitude || 0)),
+        apikey: key, format: 'json', tz: 'Europe/Paris', timeformat: 'iso8601', windspeed: 'kmh', temperature: 'C'
+      }).toString();
+      // Forfait gratuit : vent 1 h (paquet Basic) + rafales en pas de 3 h (paquet Wind), interpolées à l'heure
+      let res = await fetch(mk('basic-1h_wind-3h'));
+      if (!res.ok && res.status !== 429) res = await fetch(mk('basic-1h'));  // sans rafales : la page les estime
+      if (!res.ok) throw new Error(`meteoblue HTTP ${res.status}`);
+      const js = await res.json();
+      const d = js.data_1h;
+      if (!d || !Array.isArray(d.time) || !(d.windspeed || []).some((v) => v != null)) throw new Error('meteoblue données vides');
+      const parse = (t) => { const m = String(t).match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) / 3600000 : NaN; };
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) + ' 00:00';
+      const base = parse(today);
+      const gust = new Array(TOTAL_HOURS).fill(null);
+      const g3 = js.data_3h;
+      if (g3 && Array.isArray(g3.time) && Array.isArray(g3.gust)) {
+        const pts = g3.time.map((t, k) => [Math.round(parse(t) - base), g3.gust[k]]).filter((q) => q[1] != null && q[0] >= 0 && q[0] < TOTAL_HOURS);
+        pts.forEach(([i, v], n) => {
+          gust[i] = v;
+          const nx = pts[n + 1];
+          if (nx && nx[0] - i > 1 && nx[0] - i <= 6) for (let j = i + 1; j < nx[0]; j++) gust[j] = v + ((nx[1] - v) * (j - i)) / (nx[0] - i);
+        });
+      }
+      const out = new Array(TOTAL_HOURS).fill(null);
+      d.time.forEach((t, k) => {
+        const idx = Math.round(parse(t) - base);
+        if (!(idx >= 0 && idx < TOTAL_HOURS)) return;
+        out[idx] = {
+          time: String(t).replace(' ', 'T'),
+          temp: d.temperature?.[k] ?? null,
+          windSpeed: d.windspeed?.[k] ?? null, windDir: d.winddirection?.[k] ?? null, windGust: gust[idx] ?? d.gust?.[k] ?? null,
+          precip: d.precipitation?.[k] ?? null
+        };
+      });
+      return out;
+    }
+
     async function fetchModelForSpot(spot, model) {
+      if (model.source === 'meteoblue') return fetchMeteoblue(spot, model);
       const params = new URLSearchParams({
         latitude: spot.lat.toFixed(5),
         longitude: spot.lon.toFixed(5),
@@ -2073,7 +2138,7 @@
             WEATHER_MODELS.map(async (model) => {
               try {
                 const series = await fetchModelForSpot(spot, model);
-                await mergeExtras(series, spot, model);
+                if (model.source !== 'meteoblue') await mergeExtras(series, spot, model);
                 const firstTime = series.find((p) => p && p.time)?.time;
                 if (firstTime && !anyLive) {
                   timelineDates = buildTimelineTimestamps(firstTime);
@@ -2108,7 +2173,7 @@
       state.modelsOk = okModels.length;
       if (badge) {
         badge.textContent = anyLive
-          ? `Open-Meteo • ${okModels.length}/${CORE_MODELS.length} modèles à jour • Maj ${timeStr}`
+          ? `${getMeteoblueKey() ? 'Open-Meteo + meteoblue' : 'Open-Meteo'} • ${okModels.length}/${CORE_MODELS.length} modèles à jour • Maj ${timeStr}`
           : `Hors ligne • aucune donnée • Maj ${timeStr}`;
         badge.title = 'Cliquer pour voir le détail des modèles';
       }
@@ -2963,19 +3028,20 @@
 
       const dot = { good: 'bg-emerald-400', marginal: 'bg-amber-400', bad: 'bg-rose-500', unknown: 'bg-slate-600' };
       const arrow = (dir, color) => `<svg class="w-3.5 h-3.5 inline-block align-[-2px]" style="color:${color}; transform: rotate(${normalizeAngle(dir + 180)}deg);" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L19 21L12 17L5 21L12 2Z"/></svg>`;
-      const rowHtml = (name, color, spd, dir, gust, status, label, strong) => `
+      const rowHtml = (name, color, spd, dir, gust, status, label, strong, gustEst) => `
         <tr class="border-t border-slate-800/70 ${strong ? 'bg-cockpit-850/70' : ''}">
           <td class="py-[3px] pr-1 text-left text-[10px] sm:text-[11px] leading-tight ${strong ? 'font-extrabold text-white' : 'font-bold'}" style="${color ? 'color:' + color : ''}">${name}</td>
           <td class="py-[3px] px-0.5 font-mono text-[11px] sm:text-xs font-bold text-white">${spd == null ? '—' : formatSpeedNumber(spd, 0)}</td>
           <td class="py-[3px] px-0.5 font-mono text-[10px] sm:text-[11px] text-slate-200 whitespace-nowrap">${dir == null ? '—' : arrow(dir, getMeteoParaArrowColor(spd)) + ' ' + degToCardinal(dir) + ' <span class="text-slate-500">' + Math.round(dir) + '°</span>'}</td>
-          <td class="py-[3px] px-0.5 font-mono text-[10px] sm:text-[11px] text-slate-300">${gust == null ? '—' : formatSpeedNumber(gust, 0)}</td>
+          <td class="py-[3px] px-0.5 font-mono text-[10px] sm:text-[11px] ${gustEst ? 'text-amber-300' : 'text-slate-300'}"${gustEst ? ' title="Rafales estimées (vent moyen × 1,25) : ce modèle n\'en fournit pas"' : ''}>${gust == null ? '—' : (gustEst ? '~' : '') + formatSpeedNumber(gust, 0)}</td>
           <td class="py-[3px] pl-1 text-left text-[9px] sm:text-[10px] text-slate-300 whitespace-nowrap leading-tight"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${dot[status] || dot.unknown}"></span>${label}</td>
         </tr>`;
 
       const cons = getConsensusForSpotHour(spot.id, state.hourIndex);
       const consRow = cons.status === 'unknown'
         ? ''
-        : rowHtml('Moyenne pondérée', null, cons.avgSpeed, cons.avgDir, cons.avgGust, scoreTheme(cons), scoreLabel(cons), true);
+        : rowHtml('Moyenne pondérée', null, cons.avgSpeed, cons.avgDir, cons.avgGust, scoreTheme(cons), scoreLabel(cons), true,
+            WEATHER_MODELS.some((m) => { if (m.altOnly || m.noConsensus) return false; const q = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex]; return q && q.windSpeed != null && q.windGust == null; }));
 
       const rows = WEATHER_MODELS.filter((m) => !m.altOnly).map((m) => {
         const pt = state.forecastBySpot[spot.id]?.[m.key]?.[state.hourIndex];
@@ -2983,7 +3049,7 @@
           return `<tr class="border-t border-slate-800/70"><td class="py-[3px] pr-1 text-left text-[10px] sm:text-[11px] font-bold leading-tight" style="color:${m.accent}">${m.short}</td><td colspan="4" class="py-[3px] px-0.5 text-left text-[10px] text-slate-500">Non disponible à cette heure</td></tr>`;
         }
         const ev = evaluateForecastPoint(pt, spot);
-        return rowHtml(m.short, m.accent, pt.windSpeed, pt.windDir, pt.windGust ?? pt.windSpeed * 1.25, ev.status, ev.label, false);
+        return rowHtml(m.short, m.accent, pt.windSpeed, pt.windDir, pt.windGust ?? pt.windSpeed * 1.25, ev.status, ev.label, false, pt.windGust == null);
       }).join('');
 
       const unit = state.unit === 'kt' ? 'kt' : state.unit === 'ms' ? 'm/s' : 'km/h';
@@ -3489,6 +3555,17 @@
       document.getElementById('hourSlider')?.addEventListener('input', (e) => {
         state.hourIndex = Number(e.target.value);
         renderAll();
+      });
+
+      const mbState = () => { const el = document.getElementById('meteoblueKeyState'); if (el) el.textContent = getMeteoblueKey() ? 'Clé enregistrée : meteoblue actif. Laisse le champ vide puis Enregistrer pour le retirer.' : 'Aucune clé : meteoblue désactivé.'; };
+      mbState();
+      document.getElementById('meteoblueKeySave')?.addEventListener('click', () => {
+        const inp = document.getElementById('meteoblueKeyInput');
+        const v = (inp.value || '').trim();
+        try { if (v) localStorage.setItem('parawind_meteoblue_key', v); else if (!getMeteoblueKey() || confirm('Retirer la clé meteoblue ?')) localStorage.removeItem('parawind_meteoblue_key'); } catch (e) { /* ignore */ }
+        inp.value = '';
+        syncMeteoblueModel(); mbState();
+        refreshAllForecasts(true);
       });
 
       document.getElementById('prevHourBtn')?.addEventListener('click', () => {
