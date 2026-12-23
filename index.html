@@ -3415,7 +3415,8 @@
       setFrame('frameWindy', wy);
       const a1 = document.getElementById('linkMeteoPara'); if (a1) a1.href = mp;
       const a2 = document.getElementById('linkWindy'); if (a2) a2.href = wyFull;
-      const mbLoc = `${Math.abs(spot.lat).toFixed(3)}${spot.lat >= 0 ? 'N' : 'S'}${Math.abs(spot.lon).toFixed(3)}${spot.lon >= 0 ? 'E' : 'W'}${Math.round(spot.altitude || 0)}_Europe%2FParis`;
+      // Format meteoblue : toujours « N » et « E », avec un signe négatif pour le sud et l'ouest (ex. 45.081N-1.116E0)
+      const mbLoc = `${spot.lat.toFixed(3)}N${spot.lon.toFixed(3)}E${Math.round(spot.altitude || 0)}_Europe%2FParis`;
       const mb1 = document.getElementById('linkMeteoblue'); if (mb1) mb1.href = `https://www.meteoblue.com/fr/weather/week/${mbLoc}`;
       const mb2 = document.getElementById('linkMeteoblueMulti'); if (mb2) mb2.href = `https://www.meteoblue.com/fr/weather/forecast/multimodel/${mbLoc}`;
       const mbn = document.getElementById('meteoblueSpotName'); if (mbn) mbn.textContent = '— ' + (spot.shortName || spot.name);
